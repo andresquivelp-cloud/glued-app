@@ -30,7 +30,9 @@
 "GoalsBoard",
 "MGoalsBoard",
 "GoalsTimeline",
-"MGoalsTimeline"
+"MGoalsTimeline",
+"GoalsCompany",
+"MGoalsCompany"
 ],
 "acts": [
 "MSalesLeads",

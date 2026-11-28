@@ -40,4 +40,4 @@ export async function writeMine(u: AppUser, m: Mine, ns: Ns = "mine") {
   const day = new Date().toISOString().slice(0, 10);
   await put(`glide/${ns}/backups/${id}-${day}.json`, body, { access: "private", allowOverwrite: true, addRandomSuffix: false, contentType: "application/json" }).catch(() => {});
 }
-export const MINE_FIELDS = PLAN_FIELDS;
+export const MINE_FIELDS = [...PLAN_FIELDS, "gseed"];      // gseed: which starting goals were already added (Goals), so a deleted one stays deleted
