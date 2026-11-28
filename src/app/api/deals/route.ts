@@ -1,4 +1,4 @@
-import { readStores, changeDeal, createDeal, seedBases, OpError, type Op } from "@/lib/deals";
+import { readStores, changeDeal, createDeal, seedBases, deleteDeal, OpError, type Op } from "@/lib/deals";
 import { json, fail, personOr401, readJson } from "@/lib/api";
 
 // The deal pop-ups. GET: what the team changed or added on every deal. POST: one deal's changes, or a new deal.
@@ -14,6 +14,7 @@ export async function POST(req: Request) {
   const who = u.pid ?? u.email;
   try {
     if (b.seed) { const r = await seedBases(b.seed, u.email); return json({ ok: true, added: r.added, deals: r.stores }); }
+    if (typeof b.delete === "string" && b.delete) { const r = await deleteDeal(b.delete, u.email); return json({ ok: true, deleted: r.name }); }      // { delete: name }
     if (b.create && typeof b.create === "object") { const r = await createDeal(b.create as Record<string, unknown>, who, u.email); return json({ ok: true, name: r.base.n, deal: r.stored }); }
     const name = typeof b.name === "string" ? b.name : "";
     if (!name) return fail("name is the deal's name");

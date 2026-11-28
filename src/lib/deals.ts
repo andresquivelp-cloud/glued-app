@@ -36,6 +36,7 @@ export type Stored = {
   person?: string; title?: string; company?: string; email?: string; website?: string; thread?: Msg[];
   money?: 0 | 1; want?: 0 | 1; like?: 0 | 1; note?: string;
   todos?: Todo[]; links?: Link[]; comments?: Comment[]; hist?: Hist[]; updated_at?: string; updated_by?: string;
+  gone?: { at: string; by: string };                 // deleted in the app: off the Pipeline everywhere, and the sync cannot bring it back
 };
 export type Stores = Record<string, Stored>;
 
@@ -66,6 +67,7 @@ async function writeStores(d: Stores) {
 const leadBase = (l: Lead): Base => ({ ...(l as unknown as Base), n: l.n });
 export async function allBases(stores?: Stores): Promise<Base[]> {
   const s = stores ?? (await readStores()), doc = await readDoc(), out: Base[] = [], seen = new Set<string>();
+  for (const [n, x] of Object.entries(s)) if (x.gone) seen.add(n);
   for (const [n, x] of Object.entries(s)) if (x.base && !seen.has(n)) { out.push({ ...x.base, n }); seen.add(n); }
   for (const l of doc.leads ?? []) if (!seen.has(l.n)) { out.push(leadBase(l)); seen.add(l.n); }
   return out;
@@ -276,13 +278,22 @@ export async function createDeal(b: Record<string, unknown>, who: string, by: st
   return { base, stored: s, view: view(base, s) };
 }
 
+// Delete a deal (Nov 28, Andrés). The record stays in deals.json, marked gone, so a later sync or the first-load seed cannot add it back.
+export async function deleteDeal(name: string, by: string) {
+  const stores = await readStores(), d = await findDeal(name, stores);
+  if (!d) throw new OpError(`No deal called "${name}"`);
+  stores[d.n] = { ...(stores[d.n] ?? {}), gone: { at: new Date().toISOString(), by } };
+  await writeStores(stores);
+  return { name: d.n };
+}
+
 // The app's first load sends the deals from before launch. Only names not stored yet are added; nothing else is touched.
 export async function seedBases(list: unknown, by: string) {
   if (!Array.isArray(list) || list.length > 200) throw new OpError("seed must be a list of up to 200 deals");
   const stores = await readStores(), doc = await readDoc(), leads = new Set((doc.leads ?? []).map((l) => l.n));
   let added = 0;
   for (const r of list as Record<string, unknown>[]) {
-    const n = str(r?.n, 120); if (!n || stores[n]?.base || leads.has(n)) continue;
+    const n = str(r?.n, 120); if (!n || stores[n]?.base || stores[n]?.gone || leads.has(n)) continue;
     const st = STAGES.find((x) => x === r.st) ?? "Positive reply", who = typeof r.who === "string" && OWNERS[r.who] && r.who !== "grok" ? r.who : "andres";
     const base: Base = { n, b: r.b === 1 ? 1 : 2, st, v: typeof r.v === "number" && r.v >= 0 ? Math.round(r.v) : 0, p: typeof r.p === "number" && r.p >= 0 && r.p <= 100 ? Math.round(r.p) : 20,
       who, step: str(r.step, 200), due: day(r.due) ?? null, t: ["Hot", "Warm", "Cold"].includes(String(r.t)) ? String(r.t) : "Cold" };
