@@ -18,7 +18,13 @@
 "SalesReportSmartlead",
 "SalesTimeline",
 "TaskDetail",
-"MTaskDetail"
+"MTaskDetail",
+"MyTasksList",
+"MyTasksBoard",
+"MyTasksTimeline",
+"MMyTasksList",
+"MMyTasksBoard",
+"MMyTasksTimeline"
 ],
 "acts": [
 "MSalesLeads",
