@@ -24,7 +24,13 @@
 "MyTasksTimeline",
 "MMyTasksList",
 "MMyTasksBoard",
-"MMyTasksTimeline"
+"MMyTasksTimeline",
+"GoalsList",
+"MGoalsList",
+"GoalsBoard",
+"MGoalsBoard",
+"GoalsTimeline",
+"MGoalsTimeline"
 ],
 "acts": [
 "MSalesLeads",
