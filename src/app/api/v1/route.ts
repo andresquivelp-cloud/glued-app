@@ -47,7 +47,7 @@ export async function GET() {
       calls: "Calls booked that day",
       real_capacity: "Emails a month the healthy inboxes can send, as of that day",
       total_capacity: "Emails a month you pay for, as of that day",
-      burnt_inboxes: "Inboxes under 95% warm-up health, as of that day",
+      burnt_inboxes: "Inboxes with warm-up reputation under 50%, as of that day",
       ratio: "Emails sent per positive reply, as of that day",
       inboxes: "Inboxes on the channel, as of that day",
       by_brand: "Optional split of sent, positives and calls: { glued: { sent, positives, calls }, ds: { ... } }",

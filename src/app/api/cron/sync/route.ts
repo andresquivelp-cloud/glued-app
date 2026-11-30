@@ -5,7 +5,7 @@ import { timingSafeEqual, createHash } from "node:crypto";
 export const maxDuration = 300;
 
 // Vercel runs this every morning (vercel.json). Also callable by hand with ?token=<CRON_SECRET>;
-// ?only=leads brings in new positive replies only (every 5 minutes, .github/workflows/positives.yml);
+// GitHub calls it every 5 minutes (.github/workflows/sync.yml); ?only=leads brings in new positive replies only;
 // ?full=1 pulls every day again from January, ?debug=1 shows what each source sent back.
 const tokenOk = (t: string | null) => {
   const s = process.env.CRON_SECRET; if (!s || !t) return false;

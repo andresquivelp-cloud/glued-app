@@ -2,7 +2,7 @@ import { type Doc, type BrandSplit, type Lead, type Channel, setDay, addLog, tod
 
 // Refresh: pull Smartlead and Explee into the daily store.
 // Smartlead (ScaledMail and Mailin inboxes): emails sent, replies, bounces and positive replies per day, split Glued / Digital Socios
-// by campaign name; and today, the inboxes by channel (tag "Mailin" or not): count, Google / Outlook, burnt (warm-up under 95% or
+// by campaign name; and today, the inboxes by channel (tag "Mailin" or not): count, Google / Outlook, burnt (warm-up reputation under 50%; was 95% or
 // SMTP/IMAP failing) and their daily sending limit. Every day is stored in El Salvador time.
 // Explee: emails sent per day (its usage report, UTC days, split by project = brand), positive replies per day (hot leads, by the
 // moment they turned hot) and replies per day (conversations, by their latest reply).
@@ -11,7 +11,7 @@ const SL = process.env.SMARTLEAD_API_BASE || "https://server.smartlead.ai/api/v1
 const EX = process.env.EXPLEE_API_BASE || "https://api.explee.com/public/api/v1";
 const TZ = "America/El_Salvador";
 const FIRST_DAY = "2026-01-01";      // the first pull goes back to January; after that, the last 14 days each time
-const BURN_UNDER = 95;
+const BURN_UNDER = 50;      // Nov 30 (Andrés): an inbox is burnt once its warm-up reputation is under 50%
 
 export type Report = { source: string; ok: boolean; msg: string; debug?: unknown };
 
@@ -53,7 +53,7 @@ function slDays(j: unknown, from: string, to: string): SlDay[] {
   return out;
 }
 
-async function smartlead(doc: Doc, key: string, today: string, full: boolean): Promise<Report> {
+async function smartlead(doc: Doc, key: string, today: string, full: boolean, put: typeof setDay = setDay): Promise<Report> {
   const st = doc.sync.smartlead;
   const from = full || !st?.backfilled_from || st.backfilled_from > FIRST_DAY ? FIRST_DAY : addDays(today, -14);
   const range = { start_date: from, end_date: today, timezone: TZ };
@@ -98,7 +98,7 @@ async function smartlead(doc: Doc, key: string, today: string, full: boolean): P
       };
       split = { glued: side(gm, pg.get(date)), ds: side(dm, pd.get(date)) }; splitDays++;
     }
-    setDay(doc, date, "ScaledMail", vals, "smartlead", split);
+    put(doc, date, "ScaledMail", vals, "smartlead", split);
     days++; tot.sent += sent ?? 0; tot.replies += replies ?? 0; tot.positives += pos ?? 0;
     if (date === today) todaySent = sent;
   }
@@ -118,8 +118,8 @@ async function smartlead(doc: Doc, key: string, today: string, full: boolean): P
       if (type === "GMAIL" || type === "GOOGLE") b.google++; else if (type === "OUTLOOK" || type === "MICROSOFT") b.outlook++; else b.other++;
       const w = (a.warmup_details ?? {}) as Record<string, unknown>;
       const rep = num(w.warmup_reputation), broken = a.is_smtp_success === false || a.is_imap_success === false || w.status === "BLOCKED";
-      if (broken || (rep != null && rep < BURN_UNDER)) b.burnt++;
-      else b.limit += num(a.message_per_day) ?? 0;
+      if (rep != null && rep < BURN_UNDER) b.burnt++;
+      else if (!broken) b.limit += num(a.message_per_day) ?? 0;
     }
     if (list.length < 100) break;
   }
@@ -128,7 +128,7 @@ async function smartlead(doc: Doc, key: string, today: string, full: boolean): P
     const vals: Record<string, number> = { inboxes: b.n, burnt_inboxes: b.burnt, inboxes_google: b.google, inboxes_outlook: b.outlook, inboxes_other: b.other, daily_limit: b.limit };
     const total = latest(doc, ch, today);
     if (total != null) vals.real_capacity = Math.round((total * (b.n - b.burnt)) / b.n);
-    setDay(doc, today, ch, vals, "smartlead");
+    put(doc, today, ch, vals, "smartlead");
   }
   const kept = st?.backfilled_from && st.backfilled_from < from ? st.backfilled_from : from;
   doc.sync.smartlead = { at: new Date().toISOString(), ok: true, msg: `${days} days from ${from}, ${splitDays} split by brand`, backfilled_from: kept };
@@ -161,7 +161,7 @@ const listOf = (j: unknown, ...keys: string[]): Record<string, unknown>[] => {
 };
 
 type Tally = { sent: number; replies: number; positives: number };
-async function explee(doc: Doc, key: string, today: string): Promise<Report> {
+async function explee(doc: Doc, key: string, today: string, put: typeof setDay = setDay): Promise<Report> {
   const dbg: Record<string, unknown> = {};
   // projects: one per brand, named by its domain
   const projects = listOf(await ex(key, "/autogtm/projects"), "projects", "items", "data");
@@ -227,7 +227,7 @@ async function explee(doc: Doc, key: string, today: string): Promise<Report> {
   for (const [date, f] of days) {
     const vals: Record<string, number> = {};
     for (const k of ["sent", "replies", "positives"] as const) if (f.has.has(k)) vals[k] = f[k];
-    setDay(doc, date, "Explee", vals, "explee", { glued: f.g, ds: f.d });
+    put(doc, date, "Explee", vals, "explee", { glued: f.g, ds: f.d });
     n++; if (date === today) todaySent = f.sent;
   }
   doc.sync.explee = { at: new Date().toISOString(), ok: true, msg: `${n} days, ${hot} hot leads, ${convs} conversations with replies` };
@@ -371,35 +371,40 @@ async function addLeads(doc: Doc, pre?: Pulled): Promise<Report> {
 
 /* ---------------- run ---------------- */
 
-// opts.leads (Nov 30, Andrés): only the positive replies from Smartlead and Explee into the Pipeline. GitHub runs it every 5 minutes;
-// the day counts still come from the full sync every hour. It writes to the log only when it added something or failed.
+// Every refresh (the button, and GitHub every 5 minutes): Smartlead and Explee are called on a copy of the doc read first, the day
+// numbers they set are written down, and only then the doc is opened for saving: the numbers, the sync stamps and the new positive
+// replies go in at once, so a change someone saves meanwhile (a value typed on a channel) is kept. Nov 30 (Andrés).
+// The 5-minute runs ("cron") write a log line only when a reply was added or something failed, so the log keeps people's changes.
 export async function runSync(who: string, opts: { full?: boolean; leads?: boolean } = {}): Promise<{ doc: Doc; report: Report[] }> {
-  const today = todayInSV(), report: Report[] = [];
-  let pre: Pulled | undefined;
-  if (opts.leads) try { pre = await pullLeads(await readDoc()); } catch (e) { pre = { raw: [], errs: [(e as Error).message], dbg: {} }; }
-  const doc = await updateDoc(async (doc) => {
-    seedPlan(doc);
-    report.length = 0;
-    if (opts.leads) {
-      let r: Report; try { r = await addLeads(doc, pre); } catch (e) { r = { source: "Leads", ok: false, msg: "New leads failed: " + (e as Error).message }; }
-      report.push(r); if (!r.ok || !r.msg.startsWith("No new")) addLog(doc, who, "positive replies: " + r.msg);
-      return;
-    }
+  const today = todayInSV(), report: Report[] = [], rec: Parameters<typeof setDay>[] = [];
+  const put: typeof setDay = (...a) => { rec.push(a); setDay(...a); };
+  const snap = await readDoc();
+  if (!opts.leads) {
     const tasks: [string, string | undefined, (k: string) => Promise<Report>][] = [
-      ["Smartlead", process.env.SMARTLEAD_API_KEY, (k) => smartlead(doc, k, today, !!opts.full)],
-      ["Explee", process.env.EXPLEE_API_KEY, (k) => explee(doc, k, today)],
+      ["Smartlead", process.env.SMARTLEAD_API_KEY, (k) => smartlead(snap, k, today, !!opts.full, put)],
+      ["Explee", process.env.EXPLEE_API_KEY, (k) => explee(snap, k, today, put)],
     ];
     for (const [name, key, run] of tasks) {
       if (!key) { report.push({ source: name, ok: false, msg: `${name}: not connected (no API key)` }); continue; }
       try { report.push(await run(key)); }
       catch (e) {
         const msg = (e as Error).message.split(key).join("***"), k = name.toLowerCase();
-        doc.sync[k] = { ...(doc.sync[k] ?? {}), at: new Date().toISOString(), ok: false, msg };
+        snap.sync[k] = { ...(snap.sync[k] ?? {}), at: new Date().toISOString(), ok: false, msg };
         report.push({ source: name, ok: false, msg: `${name} failed: ${msg}` });
       }
     }
-    try { report.push(await addLeads(doc)); } catch (e) { report.push({ source: "Leads", ok: false, msg: "New leads failed: " + (e as Error).message }); }
-    addLog(doc, who, "refresh: " + report.map((r) => r.msg).join(" · "));
+  }
+  let pre: Pulled;
+  try { pre = await pullLeads(snap); } catch (e) { pre = { raw: [], errs: [(e as Error).message], dbg: {} }; }
+  const base = report.slice();
+  const doc = await updateDoc(async (doc) => {
+    seedPlan(doc);
+    report.length = 0; report.push(...base);
+    for (const [, date, ch, vals, src, split] of rec) setDay(doc, date, ch, vals, src, split);
+    if (!opts.leads) for (const k of ["smartlead", "explee"]) if (snap.sync[k]) doc.sync[k] = snap.sync[k];
+    let r: Report; try { r = await addLeads(doc, pre); } catch (e) { r = { source: "Leads", ok: false, msg: "New leads failed: " + (e as Error).message }; }
+    report.push(r);
+    if (who !== "cron" || report.some((x) => !x.ok) || !r.msg.startsWith("No new")) addLog(doc, who, "refresh: " + report.map((x) => x.msg).join(" · "));
   });
   return { doc, report };
 }

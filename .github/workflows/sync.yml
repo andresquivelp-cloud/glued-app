@@ -1,16 +1,19 @@
-# Pulls Smartlead and Explee into the app: every hour from 8am to 6pm El Salvador time, and once at 11:50pm to close the day.
+# Every 5 minutes: Smartlead and Explee into the app (/api/cron/sync). Emails sent, replies, positive replies, burnt inboxes
+# (warm-up reputation under 50%), and new positive replies into the Pipeline. The app's "Last updated" moves with each run.
+# GitHub may start a run a few minutes late when it is busy. One run at a time.
 # Needs the repo secret CRON_SECRET (same value as in Vercel). The repo is public, so the response is never printed.
 name: Sync sales data
 on:
   schedule:
-    - cron: "0 14-23 * * *"   # 8am to 5pm El Salvador (UTC-6)
-    - cron: "0 0 * * *"       # 6pm El Salvador
-    - cron: "50 5 * * *"      # 11:50pm El Salvador
+    - cron: "*/5 * * * *"
   workflow_dispatch: {}
+concurrency:
+  group: sync
+  cancel-in-progress: false
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: 7
     steps:
       - name: Call the sync
         env:
