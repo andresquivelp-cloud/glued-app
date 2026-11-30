@@ -5,6 +5,7 @@ import { timingSafeEqual, createHash } from "node:crypto";
 export const maxDuration = 300;
 
 // Vercel runs this every morning (vercel.json). Also callable by hand with ?token=<CRON_SECRET>;
+// ?only=leads brings in new positive replies only (every 5 minutes, .github/workflows/positives.yml);
 // ?full=1 pulls every day again from January, ?debug=1 shows what each source sent back.
 const tokenOk = (t: string | null) => {
   const s = process.env.CRON_SECRET; if (!s || !t) return false;
@@ -14,7 +15,8 @@ const tokenOk = (t: string | null) => {
 export async function GET(req: Request) {
   const q = new URL(req.url).searchParams;
   if (!cronOk(req) && !tokenOk(q.get("token"))) return fail("Not allowed", 401);
-  const { doc, report } = await runSync("cron", { full: q.get("full") === "1" });
+  const { doc, report } = await runSync("cron", { full: q.get("full") === "1", leads: q.get("only") === "leads" });
+  if (q.get("only") === "leads") return json({ ok: report.every((r) => r.ok), report: report.map(({ debug: _d, ...r }) => r) });
   const days = Object.keys(doc.days).sort();
   const byMonth: Record<string, Record<string, number>> = {};
   for (const d of days) for (const [ch, c] of Object.entries(doc.days[d])) {

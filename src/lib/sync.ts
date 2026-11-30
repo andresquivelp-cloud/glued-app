@@ -1,4 +1,4 @@
-import { type Doc, type BrandSplit, type Lead, type Channel, setDay, addLog, todayInSV, updateDoc } from "./store";
+import { type Doc, type BrandSplit, type Lead, type Channel, setDay, addLog, todayInSV, updateDoc, readDoc } from "./store";
 
 // Refresh: pull Smartlead and Explee into the daily store.
 // Smartlead (ScaledMail and Mailin inboxes): emails sent, replies, bounces and positive replies per day, split Glued / Digital Socios
@@ -324,16 +324,31 @@ function seedPlan(doc: Doc) {
   doc.planSeed = 1; addLog(doc, "system", "plan: November set (ScaledMail 126,945, Explee 52,500, MCC 95,040, Mailin 0)");
 }
 
-async function addLeads(doc: Doc): Promise<Report> {
+// the API calls, from a copy of the doc read beforehand (pre); then addLeads puts them in the doc being saved, which takes no time
+type Pulled = { raw: Raw[]; errs: string[]; dbg: Record<string, unknown> };
+async function pullLeads(doc: Doc): Promise<Pulled> {
+  doc.leads ??= [];
+  const refill = (doc.leadsVersion ?? 1) < 3;
+  const last = doc.leads.reduce((a, l) => (l.at > a ? l.at : a), ""), back = new Date(Date.now() - 2 * 864e5).toISOString();
+  const since = refill || !doc.leads.length || !last ? LEADS_FROM : back < LEADS_FROM ? LEADS_FROM : back;
+  const dbg: Record<string, unknown> = { since }, errs: string[] = [], raw: Raw[] = [];
+  if (process.env.SMARTLEAD_API_KEY) try { raw.push(...(await slPositives(process.env.SMARTLEAD_API_KEY, since, dbg))); } catch (e) { errs.push((e as Error).message.split(process.env.SMARTLEAD_API_KEY).join("***")); }
+  if (process.env.EXPLEE_API_KEY) try { raw.push(...(await exPositives(process.env.EXPLEE_API_KEY, since))); } catch (e) { errs.push((e as Error).message); }
+  const mails = new Set(doc.leads.map((l) => l.email.toLowerCase()).filter(Boolean)), known = new Set(doc.leads.map((l) => l.id));
+  for (const r of raw) if (!r.company && r.source === "Smartlead" && process.env.SMARTLEAD_API_KEY && !known.has(r.id) && !mails.has(r.email.toLowerCase())) r.company = await slCompany(process.env.SMARTLEAD_API_KEY, r.email);
+  return { raw, errs, dbg };
+}
+async function addLeads(doc: Doc, pre?: Pulled): Promise<Report> {
   doc.leads ??= [];
   if ((doc.leadsVersion ?? 1) < 2) { doc.leads = []; doc.leadsVersion = 2; }      /* Nov 25: Smartlead leads redone with company, brand and reply text */
   const refill = (doc.leadsVersion ?? 1) < 3;      /* Nov 26: go back to Nov 19 once to fetch each lead's email thread */
   const known = new Set(doc.leads.map((l) => l.id)), mails = new Set(doc.leads.map((l) => l.email.toLowerCase()).filter(Boolean));
   const last = doc.leads.reduce((a, l) => (l.at > a ? l.at : a), ""), back = new Date(Date.now() - 2 * 864e5).toISOString();
   const since = refill || !doc.leads.length || !last ? LEADS_FROM : back < LEADS_FROM ? LEADS_FROM : back;
-  const dbg: Record<string, unknown> = { since }, errs: string[] = [], raw: Raw[] = [];
-  if (process.env.SMARTLEAD_API_KEY) try { raw.push(...(await slPositives(process.env.SMARTLEAD_API_KEY, since, dbg))); } catch (e) { errs.push((e as Error).message.split(process.env.SMARTLEAD_API_KEY).join("***")); }
-  if (process.env.EXPLEE_API_KEY) try { raw.push(...(await exPositives(process.env.EXPLEE_API_KEY, since))); } catch (e) { errs.push((e as Error).message); }
+  const { raw, errs, dbg } = pre ?? await (async () => { const dbg: Record<string, unknown> = { since }, errs: string[] = [], raw: Raw[] = [];
+    if (process.env.SMARTLEAD_API_KEY) try { raw.push(...(await slPositives(process.env.SMARTLEAD_API_KEY, since, dbg))); } catch (e) { errs.push((e as Error).message.split(process.env.SMARTLEAD_API_KEY).join("***")); }
+    if (process.env.EXPLEE_API_KEY) try { raw.push(...(await exPositives(process.env.EXPLEE_API_KEY, since))); } catch (e) { errs.push((e as Error).message); }
+    return { raw, errs, dbg }; })();
   const now = new Date().toISOString(); let added = 0;
   for (const r of raw.sort((a, b) => a.at.localeCompare(b.at))) {
     const em = r.email.toLowerCase();
@@ -341,7 +356,7 @@ async function addLeads(doc: Doc): Promise<Report> {
       const ex = doc.leads.find((l) => l.id === r.id || (em && l.email.toLowerCase() === em)); if (ex && r.thread && r.thread.length) ex.thread = r.thread;
       continue;
     }
-    if (!r.company && r.source === "Smartlead" && process.env.SMARTLEAD_API_KEY) r.company = await slCompany(process.env.SMARTLEAD_API_KEY, r.email);
+    if (!pre && !r.company && r.source === "Smartlead" && process.env.SMARTLEAD_API_KEY) r.company = await slCompany(process.env.SMARTLEAD_API_KEY, r.email);
     known.add(r.id); if (em) mails.add(em);
     const base = r.company || r.person || r.email; let n = base;
     for (let i = 2; doc.leads.some((l) => l.n === n); i++) n = r.person && r.person !== base && i === 2 ? `${base} (${r.person})` : `${base} ${i}`;
@@ -356,11 +371,20 @@ async function addLeads(doc: Doc): Promise<Report> {
 
 /* ---------------- run ---------------- */
 
-export async function runSync(who: string, opts: { full?: boolean } = {}): Promise<{ doc: Doc; report: Report[] }> {
+// opts.leads (Nov 30, Andrés): only the positive replies from Smartlead and Explee into the Pipeline. GitHub runs it every 5 minutes;
+// the day counts still come from the full sync every hour. It writes to the log only when it added something or failed.
+export async function runSync(who: string, opts: { full?: boolean; leads?: boolean } = {}): Promise<{ doc: Doc; report: Report[] }> {
   const today = todayInSV(), report: Report[] = [];
+  let pre: Pulled | undefined;
+  if (opts.leads) try { pre = await pullLeads(await readDoc()); } catch (e) { pre = { raw: [], errs: [(e as Error).message], dbg: {} }; }
   const doc = await updateDoc(async (doc) => {
     seedPlan(doc);
     report.length = 0;
+    if (opts.leads) {
+      let r: Report; try { r = await addLeads(doc, pre); } catch (e) { r = { source: "Leads", ok: false, msg: "New leads failed: " + (e as Error).message }; }
+      report.push(r); if (!r.ok || !r.msg.startsWith("No new")) addLog(doc, who, "positive replies: " + r.msg);
+      return;
+    }
     const tasks: [string, string | undefined, (k: string) => Promise<Report>][] = [
       ["Smartlead", process.env.SMARTLEAD_API_KEY, (k) => smartlead(doc, k, today, !!opts.full)],
       ["Explee", process.env.EXPLEE_API_KEY, (k) => explee(doc, k, today)],
