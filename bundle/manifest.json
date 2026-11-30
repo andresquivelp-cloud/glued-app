@@ -32,7 +32,17 @@
 "GoalsTimeline",
 "MGoalsTimeline",
 "GoalsCompany",
-"MGoalsCompany"
+"MGoalsCompany",
+"IntList",
+"IntBoard",
+"IntTimeline",
+"IntOverview",
+"Home",
+"MIntList",
+"MIntBoard",
+"MIntTimeline",
+"MIntOverview",
+"MHome"
 ],
 "acts": [
 "MSalesLeads",
