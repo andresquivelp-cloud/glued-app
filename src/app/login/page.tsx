@@ -25,9 +25,9 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
     <main className="flex min-h-screen flex-col items-center justify-center bg-[#f1f1f1] px-4 py-10">
       <div className="w-full max-w-[400px] rounded-2xl bg-white p-8 shadow-[0_1px_0_rgba(0,0,0,.05),0_4px_24px_rgba(0,0,0,.06)] sm:p-10">
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/glide-logo.svg" alt="Glide" width={88} height={20} className="h-5 w-auto" />
+        <img src="/altura-logo.svg" alt="Altura" width={97} height={20} className="h-5 w-auto" />
         <h1 className="mt-8 text-xl font-semibold tracking-tight text-[#1a1a1a]">Log in</h1>
-        <p className="mt-1 text-sm text-[#616161]">Continue to Glide</p>
+        <p className="mt-1 text-sm text-[#616161]">Continue to Altura</p>
 
         {msg && (
           <div role="alert" className="mt-6 flex gap-2 rounded-lg bg-[#fee9e8] px-3 py-2.5 text-sm text-[#8e1f0b]">
@@ -59,7 +59,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         </form>
         <p className="mt-6 text-xs leading-5 text-[#616161]">Use your @getglued.co account. Only invited people can log in.</p>
       </div>
-      <p className="mt-6 text-xs text-[#8a8a8a]">Glide · Glued Co Global</p>
+      <p className="mt-6 text-xs text-[#8a8a8a]">Altura · Glued Co Global</p>
     </main>
   );
 }

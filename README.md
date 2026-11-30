@@ -1,6 +1,6 @@
-# Glide (app.getglued.co)
+# Altura (app.getglued.co)
 
-The Sales part of Glide, live. Sign-in is Google only, for the people in `ALLOWED_EMAILS` (all on getglued.co).
+The Sales part of Altura, live. Sign-in is Google only, for the people in `ALLOWED_EMAILS` (all on getglued.co).
 
 ## How it fits together
 

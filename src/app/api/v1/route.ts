@@ -3,7 +3,7 @@ import { json } from "@/lib/api";
 // What the API takes. No numbers here; those need the token.
 export async function GET() {
   return json({
-    name: "Glide Sales API",
+    name: "Altura Sales API",
     auth: "Authorization: Bearer <GLIDE_API_TOKEN>",
     endpoints: {
       "GET /api/v1/days?from=2026-11-01&to=2026-11-25&channel=ScaledMail": "Stored days. from, to and channel are optional.",

@@ -4,8 +4,8 @@ import { GeistMono } from "geist/font/mono";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Glide",
-  description: "Glide, the Glued app",
+  title: "Altura",
+  description: "Altura, the Glued app",
   robots: { index: false, follow: false },
 };
 
