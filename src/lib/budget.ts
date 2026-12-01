@@ -12,7 +12,7 @@ const LOCAL = path.join(process.cwd(), ".data", "budget.json");
 const blobOn = () => !!process.env.BLOB_READ_WRITE_TOKEN;
 
 export type Item = { id: string; n: string; sec: string; a: number | null; est: 0 | 1; by: "" | "g" | "d" | "s"; pct: number; day: number | null; from: string; rep: 0 | 1;
-  until: string | null; paused: 0 | 1; st: "ok" | "pending" | "declined"; who: string; paid: Record<string, 1>; skip: Record<string, 1>; over: Record<string, number | null>; note: string; prev?: Item };
+  until: string | null; paused: 0 | 1; st: "ok" | "pending" | "declined"; who: string; paid: Record<string, 1>; paidOn?: Record<string, string>; skip: Record<string, 1>; over: Record<string, number | null>; note: string; prev?: Item };
 export type Budget = { v: number; items: Item[]; log: { at: string; who: string; what: string }[]; updated_at: string | null };
 export class BudgetError extends Error {}
 
@@ -76,7 +76,10 @@ export function applyOp(items: Item[], o: Record<string, unknown>, who: string, 
   if (o.op === "paid") {
     if (!month) throw new BudgetError("Which month?");
     if (x.st !== "ok") throw new BudgetError("Approve it before marking it paid");
-    x.paid = { ...x.paid }; if (o.on) x.paid[month] = 1; else delete x.paid[month]; return items;
+    x.paid = { ...x.paid }; x.paidOn = { ...(x.paidOn ?? {}) };
+    // Dec 1: the day it was marked paid, so a late line paid this month still shows in this month's list
+    if (o.on) { x.paid[month] = 1; x.paidOn[month] = new Date().toLocaleDateString("en-CA", { timeZone: "America/El_Salvador" }); } else { delete x.paid[month]; delete x.paidOn[month]; }
+    return items;
   }
   if (o.op === "approve") { if (!owner) no(); x.st = "ok"; delete x.prev; return items; }
   if (o.op === "decline") {
