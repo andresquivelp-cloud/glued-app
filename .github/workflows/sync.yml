@@ -1,11 +1,13 @@
-# Every 5 minutes: Smartlead and Explee into the app (/api/cron/sync). Emails sent, replies, positive replies, burnt inboxes
-# (warm-up reputation under 50%), and new positive replies into the Pipeline. The app's "Last updated" moves with each run.
-# GitHub may start a run a few minutes late when it is busy. One run at a time.
+# Backup for the app's own refresh. Pages that are open ask for a pull when the numbers are more than 5 minutes old
+# (POST /api/refresh { auto: true }); this job covers the hours when nobody has the app open.
+# GitHub skips most runs of a 5-minute schedule on small repos (Dec 1: one run in 19 hours), so it asks every 15 minutes
+# at off-peak minutes. Pulls Smartlead and Explee: emails sent, replies, positive replies, burnt inboxes
+# (warm-up reputation under 50%), and new positive replies into the Pipeline. One run at a time.
 # Needs the repo secret CRON_SECRET (same value as in Vercel). The repo is public, so the response is never printed.
 name: Sync sales data
 on:
   schedule:
-    - cron: "*/5 * * * *"
+    - cron: "7,22,37,52 * * * *"
   workflow_dispatch: {}
 concurrency:
   group: sync

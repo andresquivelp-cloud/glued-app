@@ -66,6 +66,28 @@ export async function updateDoc(change: (doc: Doc) => void | Promise<void>): Pro
   return doc;
 }
 
+// The automatic refresh (Dec 1). Pages that are open ask for a pull when the numbers are more than 5 minutes old.
+// This stamp makes sure only one pull runs per window, however many people have the app open: every pull stamps it
+// when it starts (syncMark), and an automatic ask only goes ahead when the stamp is old enough (syncDue).
+const GATE = "glide/sync-gate.json";
+const GATE_LOCAL = path.join(process.cwd(), ".data", "sync-gate.json");
+export async function syncDue(everyMs = 5 * 60_000): Promise<boolean> {
+  let last = 0;
+  try {
+    if (!blobOn()) last = Number(JSON.parse(await readFile(GATE_LOCAL, "utf8")).at) || 0;
+    else {
+      const r = await get(GATE, { access: "private", useCache: false });
+      if (r && r.statusCode === 200 && r.stream) last = Number(JSON.parse(await new Response(r.stream).text()).at) || 0;
+    }
+  } catch { /* no stamp yet: a pull is due */ }
+  return Date.now() - last >= everyMs;
+}
+export async function syncMark(): Promise<void> {
+  const body = JSON.stringify({ at: Date.now() });
+  if (!blobOn()) { await mkdir(path.dirname(GATE_LOCAL), { recursive: true }); await writeFile(GATE_LOCAL, body); return; }
+  await put(GATE, body, { access: "private", allowOverwrite: true, addRandomSuffix: false, contentType: "application/json", cacheControlMaxAge: 60 });
+}
+
 function isNotFound(e: unknown) {
   const s = String((e as { name?: string; code?: string })?.name ?? "") + String((e as { code?: string })?.code ?? "") + String(e);
   return /NotFound|ENOENT|not found/i.test(s);

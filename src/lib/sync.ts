@@ -1,4 +1,4 @@
-import { type Doc, type BrandSplit, type Lead, type Channel, setDay, addLog, todayInSV, updateDoc, readDoc } from "./store";
+import { type Doc, type BrandSplit, type Lead, type Channel, setDay, addLog, todayInSV, updateDoc, readDoc, syncMark } from "./store";
 
 // Refresh: pull Smartlead and Explee into the daily store.
 // Smartlead (ScaledMail and Mailin inboxes): emails sent, replies, bounces and positive replies per day, split Glued / Digital Socios
@@ -378,6 +378,7 @@ async function addLeads(doc: Doc, pre?: Pulled): Promise<Report> {
 export async function runSync(who: string, opts: { full?: boolean; leads?: boolean } = {}): Promise<{ doc: Doc; report: Report[] }> {
   const today = todayInSV(), report: Report[] = [], rec: Parameters<typeof setDay>[] = [];
   const put: typeof setDay = (...a) => { rec.push(a); setDay(...a); };
+  await syncMark().catch(() => {});      // every pull stamps the start, so open pages don't ask for another one right behind it
   const snap = await readDoc();
   if (!opts.leads) {
     const tasks: [string, string | undefined, (k: string) => Promise<Report>][] = [
@@ -404,7 +405,7 @@ export async function runSync(who: string, opts: { full?: boolean; leads?: boole
     if (!opts.leads) for (const k of ["smartlead", "explee"]) if (snap.sync[k]) doc.sync[k] = snap.sync[k];
     let r: Report; try { r = await addLeads(doc, pre); } catch (e) { r = { source: "Leads", ok: false, msg: "New leads failed: " + (e as Error).message }; }
     report.push(r);
-    if (who !== "cron" || report.some((x) => !x.ok) || !r.msg.startsWith("No new")) addLog(doc, who, "refresh: " + report.map((x) => x.msg).join(" · "));
+    if ((who !== "cron" && who !== "auto") || report.some((x) => !x.ok) || !r.msg.startsWith("No new")) addLog(doc, who, "refresh: " + report.map((x) => x.msg).join(" · "));
   });
   return { doc, report };
 }
