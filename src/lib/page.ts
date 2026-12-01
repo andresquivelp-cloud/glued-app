@@ -4,7 +4,7 @@ import { gunzipSync } from "node:zlib";
 
 // The app's pages share one sealed bundle; the bundle reads the address and opens that page.
 // The first segment of every page address the app knows. Anything else is "Not found".
-export const PAGE_ROOTS = new Set(["home", "my-tasks", "goals", "sales", "internal-projects"]);
+export const PAGE_ROOTS = new Set(["home", "my-tasks", "goals", "sales", "internal-projects", "bugs"]);
 
 export async function servePage(req: Request) {
   const user = await currentUser();

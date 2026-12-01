@@ -38,11 +38,13 @@
 "IntTimeline",
 "IntOverview",
 "Home",
+"Bugs",
 "MIntList",
 "MIntBoard",
 "MIntTimeline",
 "MIntOverview",
-"MHome"
+"MHome",
+"MBugs"
 ],
 "acts": [
 "MSalesLeads",
