@@ -1,13 +1,18 @@
 # Backup for the app's own refresh. Pages that are open ask for a pull when the numbers are more than 5 minutes old
 # (POST /api/refresh { auto: true }); this job covers the hours when nobody has the app open.
-# GitHub skips most runs of a 5-minute schedule on small repos (Dec 1: one run in 19 hours), so it asks every 15 minutes
-# at off-peak minutes. Pulls Smartlead and Explee: emails sent, replies, positive replies, burnt inboxes
+# Dec 2: back to once an hour. GitHub ran the hourly schedule about 12 times a day (Nov 25 to 30) and the 5 and 15 minute
+# schedules about once a day (Nov 30 to Dec 2), so the frequent ones were the worse backup.
+# Pulls Smartlead and Explee: emails sent, replies, positive replies, burnt inboxes
 # (warm-up reputation under 50%), and new positive replies into the Pipeline. One run at a time.
-# Needs the repo secret CRON_SECRET (same value as in Vercel). The repo is public, so the response is never printed.
+# Needs the repo secret CRON_SECRET (same value as in Vercel). The repo is public, so the response is never printed:
+# the log only says how many sources answered and whether today is stored. The run fails when a source does not answer,
+# so GitHub emails the owner the day a connection breaks.
 name: Sync sales data
 on:
   schedule:
-    - cron: "7,22,37,52 * * * *"
+    - cron: "0 14-23 * * *"   # 8am to 5pm El Salvador (UTC-6)
+    - cron: "0 0-5 * * *"     # 6pm to 11pm El Salvador
+    - cron: "30 11 * * *"     # 5:30am El Salvador, before the day starts
   workflow_dispatch: {}
 concurrency:
   group: sync
@@ -22,6 +27,21 @@ jobs:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           if [ -z "$CRON_SECRET" ]; then echo "CRON_SECRET is not set in the repo secrets"; exit 1; fi
-          code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 320 -H "Authorization: Bearer $CRON_SECRET" https://app.getglued.co/api/cron/sync)
+          body=$(mktemp)
+          code=$(curl -s -o "$body" -w "%{http_code}" --max-time 320 -H "Authorization: Bearer $CRON_SECRET" https://app.getglued.co/api/cron/sync)
           echo "app answered $code"
-          [ "$code" = "200" ]
+          [ "$code" = "200" ] || exit 1
+          python3 - "$body" <<'PY'
+          import json, sys, datetime
+          try: j = json.load(open(sys.argv[1]))
+          except Exception: print("the answer was not readable"); sys.exit(1)
+          rep = j.get("report") or []
+          bad = [str(r.get("source")) for r in rep if not r.get("ok")]
+          print(f"sources that answered: {len(rep) - len(bad)} of {len(rep)}")
+          if bad: print("did not answer: " + ", ".join(bad))
+          last = (j.get("stored") or {}).get("last") or ""
+          today = (datetime.datetime.utcnow() - datetime.timedelta(hours=6)).strftime("%Y-%m-%d")
+          print("today is stored: " + ("yes" if last >= today else "no"))
+          sys.exit(1 if bad or last < today else 0)
+          PY
+          rm -f "$body"
