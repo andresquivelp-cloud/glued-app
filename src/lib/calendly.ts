@@ -9,7 +9,7 @@ import { addCalls } from "./calls";
 const API = "https://api.calendly.com", FROM = "2026-01-01T00:00:00Z", NEW_PER_RUN = 120, RETRACE_PER_RUN = 60, NOT_SL = " · Not found in Smartlead";
 const FREE_MAIL = /^(gmail|googlemail|yahoo|hotmail|outlook|live|icloud|me|aol|proton|protonmail|msn)\./i;
 
-type Ev = { uri: string; name: string; status: string; start_time: string; created_at: string; event_memberships?: { user_email?: string; user_name?: string }[] };
+type Ev = { uri: string; name: string; status: string; start_time: string; created_at: string; event_type?: string; event_memberships?: { user_email?: string; user_name?: string }[] };
 type Inv = { name?: string; email?: string; no_show?: unknown; created_at?: string; questions_and_answers?: { question: string; answer: string }[] };
 
 async function cal<T>(token: string, url: string): Promise<T> {
@@ -40,7 +40,10 @@ async function inSmartlead(key: string | undefined, email: string): Promise<stri
     return /mailin/i.test(camps) ? "Mailin" : "ScaledMail";
   } catch { return null; }
 }
-export async function calendly(snap: Doc, token: string, label: string, home: Call["brand"], slKey?: string): Promise<{ ok: boolean; msg: string; debug?: unknown }> {
+// Dec 3 (Andrés): a token can be limited to some booking links (his own Calendly, where other links are one-on-ones with people).
+// Then only that person's meetings booked through those links are kept.
+const norm = (u: string) => u.trim().toLowerCase().replace(/^https?:\/\//, "").replace(/\/+$/, "");
+export async function calendly(snap: Doc, token: string, label: string, home: Call["brand"], slKey?: string, links?: string[]): Promise<{ ok: boolean; msg: string; debug?: unknown }> {
   const me = await cal<{ resource: { uri: string; current_organization: string } }>(token, "/users/me");
   const stored = new Map((snap.calls ?? []).filter((c) => c.id.startsWith("cal:")).map((c) => [c.id, c]));
   // the whole organization when the token can see it, else the token owner's own meetings
@@ -50,8 +53,16 @@ export async function calendly(snap: Doc, token: string, label: string, home: Ca
     for (let i = 0; url && i < 40; i++) { const p: { collection: Ev[]; pagination?: { next_page?: string | null } } = await cal(token, url); out.push(...p.collection); url = p.pagination?.next_page ?? null; }
     return out;
   };
-  try { events = await list(`organization=${encodeURIComponent(me.resource.current_organization)}`); }
-  catch (e) { if (!/ 403/.test((e as Error).message)) throw e; scope = "own"; events = await list(`user=${encodeURIComponent(me.resource.uri)}`); }
+  if (links?.length) {
+    const want = new Set(links.map(norm)), types: string[] = [];
+    let url: string | null = `/event_types?user=${encodeURIComponent(me.resource.uri)}&count=100`;
+    for (let i = 0; url && i < 10; i++) { const p: { collection: { uri: string; scheduling_url?: string }[]; pagination?: { next_page?: string | null } } = await cal(token, url); for (const t of p.collection) if (t.scheduling_url && want.has(norm(t.scheduling_url))) types.push(t.uri); url = p.pagination?.next_page ?? null; }
+    if (!types.length) throw new Error(`no event type with the link ${links.join(" or ")} on this account`);
+    scope = "links"; events = (await list(`user=${encodeURIComponent(me.resource.uri)}`)).filter((e) => e.event_type && types.includes(e.event_type));
+  } else {
+    try { events = await list(`organization=${encodeURIComponent(me.resource.current_organization)}`); }
+    catch (e) { if (!/ 403/.test((e as Error).message)) throw e; scope = "own"; events = await list(`user=${encodeURIComponent(me.resource.uri)}`); }
+  }
 
   const now = Date.now(), rows: Record<string, unknown>[] = [];
   let fetched = 0;
@@ -78,7 +89,7 @@ export async function calendly(snap: Doc, token: string, label: string, home: Ca
   const outbound = rows.filter((x) => x.channel !== "Other").length;
   return {
     ok: true,
-    msg: `Calendly ${label}${scope === "own" ? " (only the token owner's meetings: make the token as an owner or admin to see everyone)" : ""}: ${events.length} meetings since Jan 1, `
+    msg: `Calendly ${label}${scope === "own" ? " (only the token owner's meetings: make the token as an owner or admin to see everyone)" : scope === "links" ? " (sales booking link only)" : ""}: ${events.length} meetings since Jan 1, `
       + (r ? `${r.added} new (${outbound} from outbound replies), ${r.updated} updated` : "nothing new") + (traced ? `, ${traced} older call${traced === 1 ? "" : "s"} traced to Smartlead` : "") + (left > 0 ? `, ${left} more on the next refresh` : ""),
     debug: { scope, events: events.length, fetched, traced, checked: old.length, linked: r?.linked },
   };

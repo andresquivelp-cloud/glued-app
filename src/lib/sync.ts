@@ -396,11 +396,13 @@ export async function runSync(who: string, opts: { full?: boolean; leads?: boole
       }
     }
     // Dec 3: booked calls from Calendly, after the numbers so a new call lands on a day that is already stored
-    const cals: [string, string | undefined, "Glued" | "Digital Socios"][] = [["Glued", process.env.CALENDLY_API_TOKEN, "Glued"], ["Digital Socios", process.env.CALENDLY_DS_API_TOKEN, "Digital Socios"]];
+    // Daniel's Calendly in each workspace (every meeting), and Andrés's (only his two sales booking links; he no longer takes calls, so it is for the year's history)
+    const cals: [string, string | undefined, "Glued" | "Digital Socios", string[]?][] = [["Glued", process.env.CALENDLY_API_TOKEN, "Glued"], ["Digital Socios", process.env.CALENDLY_DS_API_TOKEN, "Digital Socios"],
+      ["Andrés Glued", process.env.CALENDLY_ANDRES_API_TOKEN, "Glued", ["https://calendly.com/glued/strategy-call"]], ["Andrés Digital Socios", process.env.CALENDLY_ANDRES_DS_API_TOKEN, "Digital Socios", ["https://calendly.com/andres-digitalsocios/intro-call"]]];
     const cr: string[] = []; let cok = true;
-    for (const [label, ck, brand] of cals) {
+    for (const [label, ck, brand, links] of cals) {
       if (!ck) { cok = false; report.push({ source: "Calendly", ok: false, msg: `Calendly ${label}: not connected (no API token)` }); continue; }
-      try { const r = await calendly(snap, ck, label, brand, process.env.SMARTLEAD_API_KEY); cr.push(r.msg); report.push({ source: "Calendly", ...r }); }
+      try { const r = await calendly(snap, ck, label, brand, process.env.SMARTLEAD_API_KEY, links); cr.push(r.msg); report.push({ source: "Calendly", ...r }); }
       catch (e) { cok = false; const msg = `Calendly ${label} failed: ${(e as Error).message.split(ck).join("***")}`; cr.push(msg); report.push({ source: "Calendly", ok: false, msg }); }
     }
     snap.sync.calendly = { at: new Date().toISOString(), ok: cok, msg: cr.join(" · ") || "Calendly: not connected" };
