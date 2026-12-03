@@ -400,7 +400,7 @@ export async function runSync(who: string, opts: { full?: boolean; leads?: boole
     const cr: string[] = []; let cok = true;
     for (const [label, ck, brand] of cals) {
       if (!ck) { cok = false; report.push({ source: "Calendly", ok: false, msg: `Calendly ${label}: not connected (no API token)` }); continue; }
-      try { const r = await calendly(snap, ck, label, brand); cr.push(r.msg); report.push({ source: "Calendly", ...r }); }
+      try { const r = await calendly(snap, ck, label, brand, process.env.SMARTLEAD_API_KEY); cr.push(r.msg); report.push({ source: "Calendly", ...r }); }
       catch (e) { cok = false; const msg = `Calendly ${label} failed: ${(e as Error).message.split(ck).join("***")}`; cr.push(msg); report.push({ source: "Calendly", ok: false, msg }); }
     }
     snap.sync.calendly = { at: new Date().toISOString(), ok: cok, msg: cr.join(" · ") || "Calendly: not connected" };

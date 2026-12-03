@@ -2,11 +2,11 @@ import { CHANNELS, type Call, type Doc, type Lead } from "./store";
 import { addCalls } from "./calls";
 
 // Dec 3 (Andrés): booked calls straight from Calendly, for everyone in the workspace (an owner or admin token sees the whole organization).
-// Every refresh lists the meetings starting from Oct 1 on; the invitee (name, email, no-show) is fetched once per new meeting.
+// Every refresh lists the meetings starting from Jan 1 on; the invitee (name, email, no-show) is fetched once per new meeting.
 // A meeting counts on the day it was booked. Its channel comes from the positive reply it matches (same email, else same company domain):
 // Explee leads are Explee, Smartlead leads are ScaledMail (Mailin when the campaign says so). A meeting with no matching reply is "Other",
 // so it is kept but does not count toward Call book rate, which only counts calls from outbound replies.
-const API = "https://api.calendly.com", FROM = "2026-10-01T00:00:00Z", NEW_PER_RUN = 250;
+const API = "https://api.calendly.com", FROM = "2026-01-01T00:00:00Z", NEW_PER_RUN = 120, RETRACE_PER_RUN = 60, NOT_SL = " · Not found in Smartlead";
 const FREE_MAIL = /^(gmail|googlemail|yahoo|hotmail|outlook|live|icloud|me|aol|proton|protonmail|msn)\./i;
 
 type Ev = { uri: string; name: string; status: string; start_time: string; created_at: string; event_memberships?: { user_email?: string; user_name?: string }[] };
@@ -28,7 +28,19 @@ function channelFor(leads: Lead[], email: string) {
 }
 
 // One Calendly workspace per brand (Glued, Digital Socios), each with its own token. A call that matches no reply takes its workspace's brand.
-export async function calendly(snap: Doc, token: string, label: string, home: Call["brand"]): Promise<{ ok: boolean; msg: string; debug?: unknown }> {
+// Dec 3: a meeting that matches no positive reply is looked up in Smartlead. If Smartlead emailed that person, the call is outbound (ScaledMail, or Mailin
+// when the campaign says so). Older calls are checked the same way, a few each refresh; one Smartlead does not know is marked so it is not asked again.
+async function inSmartlead(key: string | undefined, email: string): Promise<string | null> {
+  if (!key || !email) return null;
+  try {
+    const r = await fetch(`https://server.smartlead.ai/api/v1/leads/?${new URLSearchParams({ api_key: key, email })}`, { cache: "no-store", signal: AbortSignal.timeout(20000) });
+    if (!r.ok) return null; const j = (await r.json()) as Record<string, unknown> | null;
+    if (!j || !j.id) return null;
+    const camps = JSON.stringify(j.lead_campaign_data ?? j.campaigns ?? "");
+    return /mailin/i.test(camps) ? "Mailin" : "ScaledMail";
+  } catch { return null; }
+}
+export async function calendly(snap: Doc, token: string, label: string, home: Call["brand"], slKey?: string): Promise<{ ok: boolean; msg: string; debug?: unknown }> {
   const me = await cal<{ resource: { uri: string; current_organization: string } }>(token, "/users/me");
   const stored = new Map((snap.calls ?? []).filter((c) => c.id.startsWith("cal:")).map((c) => [c.id, c]));
   // the whole organization when the token can see it, else the token owner's own meetings
@@ -52,16 +64,22 @@ export async function calendly(snap: Doc, token: string, label: string, home: Ca
     const inv = (await cal<{ collection: Inv[] }>(token, `/scheduled_events/${uuid}/invitees?count=5`)).collection[0] ?? {};
     const email = String(inv.email ?? ""), m = channelFor(snap.leads ?? [], email);
     const host = ev.event_memberships?.[0]?.user_name ?? "";
+    let ch = m.channel, note = `${ev.name}${host ? " with " + host : ""}`;
+    if (ch === "Other" && email) { const sl = await inSmartlead(slKey, email); if (sl) ch = sl; else note += NOT_SL; }
     rows.push({ id, at: ev.start_time, booked_at: inv.created_at ?? ev.created_at, person: inv.name ?? "", email, company: m.company, brand: m.brand ?? home ?? undefined,
-      channel: m.channel, source: "Calendly", status: inv.no_show ? "no_show" : status, deal: m.deal, notes: `${ev.name}${host ? " with " + host : ""}` });
+      channel: ch, source: "Calendly", status: inv.no_show ? "no_show" : status, deal: m.deal, notes: note });
   }
+  // older calls with no channel yet: ask Smartlead, a few each refresh (only this workspace's brand, so the two workspaces don't ask twice)
+  let traced = 0;
+  const old = (snap.calls ?? []).filter((c) => c.source === "Calendly" && c.channel === "Other" && c.email && !c.notes.includes(NOT_SL) && (c.brand ?? home) === home && !rows.some((r) => r.id === c.id)).slice(0, RETRACE_PER_RUN);
+  for (const c of old) { const sl = await inSmartlead(slKey, c.email); if (sl) traced++; rows.push({ ...c, channel: sl ?? c.channel, notes: sl ? c.notes : c.notes + NOT_SL }); }
   const r = rows.length ? await addCalls(rows.slice(0, 500), "calendly") : null;
   const left = events.filter((e) => !stored.has("cal:" + e.uri.split("/").pop())).length - fetched;
   const outbound = rows.filter((x) => x.channel !== "Other").length;
   return {
     ok: true,
-    msg: `Calendly ${label}${scope === "own" ? " (only the token owner's meetings: make the token as an owner or admin to see everyone)" : ""}: ${events.length} meetings since Oct 1, `
-      + (r ? `${r.added} new (${outbound} from outbound replies), ${r.updated} updated` : "nothing new") + (left > 0 ? `, ${left} more on the next refresh` : ""),
-    debug: { scope, events: events.length, fetched, linked: r?.linked },
+    msg: `Calendly ${label}${scope === "own" ? " (only the token owner's meetings: make the token as an owner or admin to see everyone)" : ""}: ${events.length} meetings since Jan 1, `
+      + (r ? `${r.added} new (${outbound} from outbound replies), ${r.updated} updated` : "nothing new") + (traced ? `, ${traced} older call${traced === 1 ? "" : "s"} traced to Smartlead` : "") + (left > 0 ? `, ${left} more on the next refresh` : ""),
+    debug: { scope, events: events.length, fetched, traced, checked: old.length, linked: r?.linked },
   };
 }
