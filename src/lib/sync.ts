@@ -1,4 +1,5 @@
 import { calendly } from "./calendly";
+import { directInvites } from "./direct";
 import { type Doc, type BrandSplit, type Lead, type Channel, setDay, addLog, todayInSV, updateDoc, readDoc, syncMark } from "./store";
 
 // Refresh: pull Smartlead and Explee into the daily store.
@@ -406,6 +407,9 @@ export async function runSync(who: string, opts: { full?: boolean; leads?: boole
       catch (e) { cok = false; const msg = `Calendly ${label} failed: ${(e as Error).message.split(ck).join("***")}`; cr.push(msg); report.push({ source: "Calendly", ok: false, msg }); }
     }
     snap.sync.calendly = { at: new Date().toISOString(), ok: cok, msg: cr.join(" · ") || "Calendly: not connected" };
+    // Dec 3: first calls booked with a direct invite, not Calendly (the DIRECT_INVITE_CALLS setting, by month and brand)
+    try { const d = await directInvites(snap); if (d) report.push({ source: "Direct invites", ...d }); }
+    catch (e) { report.push({ source: "Direct invites", ok: false, msg: `Direct invites failed: ${(e as Error).message}` }); }
   }
   let pre: Pulled;
   try { pre = await pullLeads(snap); } catch (e) { pre = { raw: [], errs: [(e as Error).message], dbg: {} }; }
