@@ -38,12 +38,14 @@
 "IntTimeline",
 "IntOverview",
 "Home",
+"Finance",
 "Bugs",
 "MIntList",
 "MIntBoard",
 "MIntTimeline",
 "MIntOverview",
 "MHome",
+"MFinance",
 "MBugs"
 ],
 "acts": [
