@@ -113,7 +113,7 @@ export async function metrics(opts: { from?: string | null; to?: string | null; 
   const q4 = CHANNELS.reduce((x, c) => { const s = mo(c, "2026-10-01", today, 0); return { e: x.e + s.sent, p: x.p + s.positives }; }, { e: 0, p: 0 });
   const eplAll = p30 > 0 ? e30 / p30 : q4.p > 0 ? q4.e / q4.p : 350;
   const callRate = p30 > 0 && calls30 > 0 ? calls30 / p30 * 100 : 15, closeRate = wins30 > 0 && calls30 > 0 ? wins30 / calls30 * 100 : 7.6;
-  const winRate = p30 > 0 ? wins30 / p30 * 100 : 0;      // Dec 3 (Andrés): projected clients = projected leads × deals won per positive reply, last 30 days
+  const winRate = Math.max(2.5, p30 > 0 ? wins30 / p30 * 100 : 0);      // Dec 3 (Andrés): projected clients = projected leads × deals won per positive reply, last 30 days, never below 2.5%
   const share = (() => { if (!brand) return 1; let g = 0, t = 0; for (const c of CHANNELS) { const s = mo(c, r30, today, brand); if (s.split) { g += s.sent; t += last30[c].sent; } } return t > 0 ? g / t : 0.5; })();
   const capDays = range(fa, fb);
   const perDay = (c: Channel, d: string) => { const mk = MK[d.slice(5, 7)], pj = mk ? doc.projections?.[c]?.[mk] : undefined; const m = pj && typeof pj.e === "number" ? pj.e : latest(doc, c, "real_capacity", today)?.v ?? 0; return m / mDays(d.slice(0, 7)) * share; };
@@ -137,7 +137,7 @@ export async function metrics(opts: { from?: string | null; to?: string | null; 
     targets: { sending_capacity: 1200000 / (brand ? 2 : 1), daily: 20000 / (brand ? 2 : 1), leads: 2000 / (brand ? 2 : 1), calls: r0(qD / (closeRate / 100)), closes: qD },
     rates_last_30_days: { from: r30, to: today, emails_per_positive_all: r0(eplAll), call_rate_pct: r1(callRate), call_rate_source: p30 > 0 && calls30 > 0 ? `${calls30} calls from ${p30} positive replies` : "no calls stored for the last 30 days: 15% used",
       close_rate_pct: r1(closeRate), close_rate_source: wins30 > 0 ? `${wins30} deals won from ${calls30} calls` : "no deal won in the last 30 days: this year's 7.6% used", brand_share_of_emails: r2(share) },
-    lead_to_client_pct: r2(winRate), lead_to_client_source: p30 > 0 ? `the last 30 days: ${wins30} deals won from ${p30} positive replies` : "no positive reply in the last 30 days",
+    lead_to_client_pct: r2(winRate), lead_to_client_source: `the last 30 days: ${wins30} deals won from ${p30} positive replies, never below 2.5%`,
     by_channel: byCh, weekly,
   };
   return {
