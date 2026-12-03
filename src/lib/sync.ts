@@ -1,3 +1,4 @@
+import { calendly } from "./calendly";
 import { type Doc, type BrandSplit, type Lead, type Channel, setDay, addLog, todayInSV, updateDoc, readDoc, syncMark } from "./store";
 
 // Refresh: pull Smartlead and Explee into the daily store.
@@ -394,6 +395,15 @@ export async function runSync(who: string, opts: { full?: boolean; leads?: boole
         report.push({ source: name, ok: false, msg: `${name} failed: ${msg}` });
       }
     }
+    // Dec 3: booked calls from Calendly, after the numbers so a new call lands on a day that is already stored
+    const cals: [string, string | undefined, "Glued" | "Digital Socios"][] = [["Glued", process.env.CALENDLY_API_TOKEN, "Glued"], ["Digital Socios", process.env.CALENDLY_DS_API_TOKEN, "Digital Socios"]];
+    const cr: string[] = []; let cok = true;
+    for (const [label, ck, brand] of cals) {
+      if (!ck) { cok = false; report.push({ source: "Calendly", ok: false, msg: `Calendly ${label}: not connected (no API token)` }); continue; }
+      try { const r = await calendly(snap, ck, label, brand); cr.push(r.msg); report.push({ source: "Calendly", ...r }); }
+      catch (e) { cok = false; const msg = `Calendly ${label} failed: ${(e as Error).message.split(ck).join("***")}`; cr.push(msg); report.push({ source: "Calendly", ok: false, msg }); }
+    }
+    snap.sync.calendly = { at: new Date().toISOString(), ok: cok, msg: cr.join(" · ") || "Calendly: not connected" };
   }
   let pre: Pulled;
   try { pre = await pullLeads(snap); } catch (e) { pre = { raw: [], errs: [(e as Error).message], dbg: {} }; }
@@ -402,7 +412,7 @@ export async function runSync(who: string, opts: { full?: boolean; leads?: boole
     seedPlan(doc);
     report.length = 0; report.push(...base);
     for (const [, date, ch, vals, src, split] of rec) setDay(doc, date, ch, vals, src, split);
-    if (!opts.leads) for (const k of ["smartlead", "explee"]) if (snap.sync[k]) doc.sync[k] = snap.sync[k];
+    if (!opts.leads) for (const k of ["smartlead", "explee", "calendly"]) if (snap.sync[k]) doc.sync[k] = snap.sync[k];
     let r: Report; try { r = await addLeads(doc, pre); } catch (e) { r = { source: "Leads", ok: false, msg: "New leads failed: " + (e as Error).message }; }
     report.push(r);
     if ((who !== "cron" && who !== "auto") || report.some((x) => !x.ok) || !r.msg.startsWith("No new")) addLog(doc, who, "refresh: " + report.map((x) => x.msg).join(" · "));

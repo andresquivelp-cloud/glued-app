@@ -20,6 +20,7 @@ The Sales part of Altura, live. Sign-in is Google only, for the people in `ALLOW
 | `GLIDE_API_TOKEN` | Grokbot's bearer token |
 | `CRON_SECRET` | The daily job |
 | `SMARTLEAD_API_KEY` | Smartlead, for sends, positives and inbox health |
+| `CALENDLY_API_TOKEN`, `CALENDLY_DS_API_TOKEN` | Calendly, Glued and Digital Socios workspaces, for booked calls (every refresh) |
 | `EXPLEE_API_KEY` | Explee (its API has no sending numbers yet) |
 
 ## Local
