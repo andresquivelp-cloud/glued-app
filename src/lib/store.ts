@@ -45,13 +45,21 @@ export const emptyDoc = (): Doc => ({ version: 1, days: {}, projections: {}, syn
 
 export async function readDoc(): Promise<Doc> { return (await readWithTag()).doc; }
 
+// Dec 3 (Andrés): only the emails to send are typed into a plan. Emails per positive reply and the client rate always come from the
+// last 30 days, so a ratio or client rate stored before (Edit plan, POST /projections) is dropped whenever the doc is read.
+function emailsOnly(doc: Doc): Doc {
+  for (const months of Object.values(doc.projections ?? {})) for (const p of Object.values(months ?? {})) if (p) p.r = null;
+  doc.close_rate = null;
+  return doc;
+}
+
 async function readWithTag(): Promise<{ doc: Doc; etag: string | null }> {
   try {
-    if (!blobOn()) return { doc: { ...emptyDoc(), ...JSON.parse(await readFile(LOCAL, "utf8")) }, etag: null };
+    if (!blobOn()) return { doc: emailsOnly({ ...emptyDoc(), ...JSON.parse(await readFile(LOCAL, "utf8")) }), etag: null };
     const r = await get(KEY, { access: "private", useCache: false });
     if (!r || r.statusCode !== 200 || !r.stream) return { doc: emptyDoc(), etag: null };
     const text = await new Response(r.stream).text();
-    return { doc: { ...emptyDoc(), ...JSON.parse(text) }, etag: r.blob.etag };
+    return { doc: emailsOnly({ ...emptyDoc(), ...JSON.parse(text) }), etag: r.blob.etag };
   } catch (e) {
     if (isNotFound(e)) return { doc: emptyDoc(), etag: null };
     throw e;

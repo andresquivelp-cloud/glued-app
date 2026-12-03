@@ -2,14 +2,14 @@ import { readDoc, updateDoc, isChannel, CHANNELS, addLog } from "@/lib/store";
 import { json, fail, botOk, readJson } from "@/lib/api";
 
 const NEED = "Send Authorization: Bearer <GLIDE_API_TOKEN>", MONTHS = ["nov", "dec", "jan", "feb"];
-// Each channel's plan for the next months (the Capacity tab's "Edit plan"): emails to send and emails per positive reply
+// Each channel's plan for the next months (the Capacity tab's "Edit plan"): emails to send. Dec 3: emails per positive reply and the
+// client rate are no longer set by hand; the app always uses the last 30 days, so ratio and close_rate are accepted but not kept
 export async function GET(req: Request) {
   if (!botOk(req)) return fail(NEED, 401);
   const doc = await readDoc();
   return json({ projections: doc.projections, close_rate: doc.close_rate ?? null, months: MONTHS });
 }
-// { rows: [ { channel, month: "dec", emails: 120000, ratio: 600 } ], close_rate: 1.5 }. null clears a number (the app then uses the healthy capacity / the last 30 days' rates).
-// close_rate is the % of leads that become clients, for every channel and month
+// { rows: [ { channel, month: "dec", emails: 120000 } ]. null clears a month (the app then uses the healthy capacity)
 export async function POST(req: Request) {
   if (!botOk(req)) return fail(NEED, 401);
   const b = await readJson(req); const rows = (Array.isArray(b?.rows) ? b!.rows : b?.channel ? [b] : []) as Record<string, unknown>[];
@@ -27,9 +27,9 @@ export async function POST(req: Request) {
   if (errors.length) return fail(errors.join("; "));
   const doc = await updateDoc((doc) => {
     for (const r of rows) { const ch = r.channel as (typeof CHANNELS)[number], m = String(r.month), cur = doc.projections[ch]?.[m] ?? { e: null, r: null };
-      doc.projections[ch] = { ...(doc.projections[ch] ?? {}), [m]: { e: r.emails === undefined ? cur.e : (r.emails as number | null), r: r.ratio === undefined ? cur.r : (r.ratio as number | null) } }; }
-    if (hasCr) doc.close_rate = cr === null ? null : Math.round((cr as number) * 100) / 100;
-    addLog(doc, "grokbot", `projections: ${rows.length} rows${hasCr ? `, close rate ${cr === null ? "cleared" : cr + "%"}` : ""}`);
+      doc.projections[ch] = { ...(doc.projections[ch] ?? {}), [m]: { e: r.emails === undefined ? cur.e : (r.emails as number | null), r: null } }; }
+    doc.close_rate = null;
+    addLog(doc, "grokbot", `projections: ${rows.length} rows`);
   });
-  return json({ ok: true, projections: doc.projections, close_rate: doc.close_rate ?? null });
+  return json({ ok: true, projections: doc.projections, close_rate: null, note: rows.some((r) => r.ratio != null) || (hasCr && cr != null) ? "ratio and close_rate are not kept: the app uses the last 30 days" : undefined });
 }
