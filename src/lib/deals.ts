@@ -15,8 +15,14 @@ const blobOn = () => !!process.env.BLOB_READ_WRITE_TOKEN;
 
 export const STAGES = ["Positive reply", "Call booked", "Proposal", "Final approval", "Won"] as const;
 // Nov 26: board-only columns between Positive reply and Call booked. The deal's stage stays Positive reply while it sits in one
-export const LANES = ["Prepping assets", "Assets ready", "In follow-ups"] as const;
-export const OWNERS: Record<string, string> = { andres: "Andrés", david: "David Arrué", dan: "Daniel", grok: "Grokbot" };
+// Dec 4: Asset review sits between Prepping assets and Assets ready
+export const LANES = ["Prepping assets", "Asset review", "Assets ready", "In follow-ups"] as const;
+// Dec 4: Valeria, Danielito and Sales Manager can be given deals and to-dos too
+export const OWNERS: Record<string, string> = { andres: "Andrés", david: "David Arrué", dan: "Daniel", val: "Valeria Martell", danielito: "Danielito", smgr: "Sales Manager", grok: "Grokbot" };
+const PEOPLE = Object.keys(OWNERS).filter((k) => k !== "grok");
+const isPerson = (v: unknown): v is string => typeof v === "string" && PEOPLE.includes(v);
+// The API can sign its changes as one of these (the app shows them in History). Never as a person
+export const BOTS = ["grok", "danielito", "smgr"];
 const CHECKS = ["money", "want", "like"] as const;
 type Check = (typeof CHECKS)[number];
 
@@ -33,11 +39,15 @@ export type Hist = { at: string; who?: string; what: string };
 export type Stored = {
   base?: Base;                                       // only for deals added in the app or by Grokbot
   st?: string; p?: number; v?: number; who?: string; step?: string; due?: string | null; lane?: string | null; b?: 1 | 2;
+  rep?: string | null;                               // Dec 4: the reporter, a second person on the deal. who is the assignee, the person who owns it
+  source?: string; campaign?: string;                // Dec 4: where the lead came from, when changed by hand or by the API
+  addm?: string | null; close?: string | null;       // Dec 4: the month the lead joined the pipeline and the month it is expected to close, as 2026-12. addm left out: the month it was added
   person?: string; title?: string; company?: string; email?: string; website?: string; thread?: Msg[];
   money?: 0 | 1; want?: 0 | 1; like?: 0 | 1; note?: string;
   bill?: "retainer" | "oneoff"; mo?: number;      // Nov 28: how the deal pays (a retainer or a one-off project) and over how many months: its lifetime
   todos?: Todo[]; links?: Link[]; comments?: Comment[]; hist?: Hist[]; updated_at?: string; updated_by?: string;
   gone?: { at: string; by: string };                 // deleted in the app: off the Pipeline everywhere, and the sync cannot bring it back
+  mig?: string[];                                    // only on the "__migrations" record: the one-time changes already made
 };
 export type Stores = Record<string, Stored>;
 
@@ -89,7 +99,7 @@ function seedTodos(d: Base, st: string): Todo[] {
 function seedHist(d: Base, st: string): Hist[] {
   const h: Hist[] = [];
   if (d.at) h.push({ at: d.at, who: "", what: `Positive reply came in on ${d.source || "email"}${d.campaign ? " · " + d.campaign : ""}` });
-  h.push({ at: d.added || "2026-11-25", who: d.added ? "" : "andres", what: d.added ? `Added to the Pipeline by the ${d.source || ""} sync as ${st}, Cold, for ${OWNERS[d.who] || d.who}` : `Deal added at ${st}` });
+  h.push({ at: d.added || "2026-11-25", who: d.added ? "" : "andres", what: d.added ? `Added to the Pipeline by the ${d.source || ""} sync as ${st}, Qualifying, for ${OWNERS[d.who] || d.who}` : `Deal added at ${st}` });
   return h;
 }
 const checksOf = (d: Base, s: Stored) => {
@@ -97,6 +107,9 @@ const checksOf = (d: Base, s: Stored) => {
   if (d.source) def.money = def.want = 0;
   return Object.fromEntries(CHECKS.map((k) => [k, (s[k] ?? def[k]) ? 1 : 0])) as Record<Check, 0 | 1>;
 };
+const monthName = (m: string) => ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][+m.slice(5, 7) - 1] + " " + m.slice(0, 4);
+// Dec 4: none of the three checks is Qualifying (grey); 1 is Cold
+export const tempOf = (n: number) => (n === 3 ? "Hot" : n === 2 ? "Warm" : n === 1 ? "Cold" : "Qualifying");
 const idOk = (x: unknown) => typeof x === "string" && /^[\w-]{1,40}$/.test(x);
 // Older saves had no ids on to-dos, links and comments: give them stable ones.
 function normalize(s: Stored) {
@@ -113,10 +126,12 @@ export function view(d: Base, s0: Stored | undefined) {
   return {
     billing: s.bill ?? (b === 2 ? "retainer" : "oneoff"), lifetime_months: s.mo ?? (b === 2 ? 6 : 2), monthly_value: Math.round(v / (s.mo ?? (b === 2 ? 6 : 2))),
     name: d.n, brand: b === 1 ? "Glued" : "Digital Socios", stage: st, board_column: st === "Positive reply" ? (s.lane ?? "Positive reply") : st, value: v, probability: p, weighted: Math.round((v * p) / 100),
+    assignee: who, assignee_name: OWNERS[who] ?? who, reporter: s.rep ?? null, reporter_name: s.rep ? OWNERS[s.rep] ?? s.rep : null,
     owner: who, owner_name: OWNERS[who] ?? who, next_step: s.step ?? d.step ?? "", next_step_due: s.due !== undefined ? s.due : d.due ?? null,
-    temperature: n === 3 ? "Hot" : n === 2 ? "Warm" : "Cold", checks: { has_money: !!ck.money, wants_project: !!ck.want, likes_us: !!ck.like },
+    temperature: tempOf(n), checks: { has_money: !!ck.money, wants_project: !!ck.want, likes_us: !!ck.like },
     contact: { person: s.person ?? d.person ?? null, title: s.title ?? d.title ?? null, email: s.email ?? d.email ?? null, company: s.company ?? d.company ?? null, website: s.website ?? d.domain ?? null },
-    source: d.source ?? null, campaign: d.campaign ?? null, their_reply: d.reply ?? null, replied_at: d.at ?? null, added_at: d.added ?? null,
+    added_month: s.addm ?? ((d.added ?? d.at ?? "").slice(0, 7) || null), projected_close: s.close ?? null,
+    source: s.source ?? d.source ?? null, campaign: s.campaign ?? d.campaign ?? null, their_reply: d.reply ?? null, replied_at: d.at ?? null, added_at: d.added ?? null,
     note: s.note ?? "",
     todos: (s.todos ?? seedTodos(d, st)).map((x) => ({ id: x.id, text: x.t, done: !!x.done, owner: x.who ?? null, due: x.due ?? null })),
     links: (s.links ?? []).map((x) => ({ id: x.id, url: x.u, name: x.n ?? "", added_at: x.at, added_by: x.who ?? null })),
@@ -134,7 +149,7 @@ const str = (v: unknown, max: number) => (typeof v === "string" ? v.trim().slice
 const day = (v: unknown) => (v == null || v === "" ? null : typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : undefined);
 const okUrl = (u: unknown) => { if (typeof u !== "string") return null; let x = u.trim(); if (!/^https?:\/\//i.test(x)) x = "https://" + x; try { const r = new URL(x); return /^https?:$/.test(r.protocol) && r.hostname.includes(".") ? r.toString().slice(0, 2000) : null; } catch { return null; } };
 const newId = (p: string) => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-const FIELDS: Record<string, keyof Stored> = { value: "v", probability: "p", owner: "who", next_step: "step", next_step_due: "due", note: "note", v: "v", p: "p", who: "who", step: "step", due: "due",
+const FIELDS: Record<string, keyof Stored> = { value: "v", probability: "p", owner: "who", assignee: "who", reporter: "rep", rep: "rep", source: "source", campaign: "campaign", added_month: "addm", addm: "addm", projected_close: "close", close: "close", next_step: "step", next_step_due: "due", note: "note", v: "v", p: "p", who: "who", step: "step", due: "due",
   board_column: "lane", lane: "lane", brand: "b", b: "b", person: "person", contact_name: "person", title: "title", company: "company", email: "email", website: "website",
   billing: "bill", bill: "bill", lifetime_months: "mo", months: "mo", mo: "mo" };
 const CHECK_KEYS: Record<string, Check> = { money: "money", has_money: "money", want: "want", wants_project: "want", like: "like", likes_us: "like" };
@@ -166,11 +181,15 @@ function apply(d: Base, s: Stored, ops: Op[], who: string) {
         break;
       }
       case "set": {
-        const f = FIELDS[String(o.field)]; if (!f) throw new OpError(`set: field must be value, probability, owner, next_step, next_step_due, note, billing or lifetime_months`);
+        const f = FIELDS[String(o.field)]; if (!f) throw new OpError(`set: field must be one of: ${Object.keys(FIELDS).filter((k) => k.length > 2).join(", ")}`);
         let v: unknown = o.value;
         if (f === "v") { if (typeof v !== "number" || v < 0 || v > 1e8) throw new OpError("value must be a number of dollars"); v = Math.round(v); }
         if (f === "p") { if (typeof v !== "number" || v < 0 || v > 100) throw new OpError("probability must be 0 to 100"); v = Math.round(v); }
-        if (f === "who") { if (typeof v !== "string" || !OWNERS[v] || v === "grok") throw new OpError("owner must be andres, david or dan"); }
+        if (f === "who") { if (!isPerson(v)) throw new OpError(`assignee must be one of: ${PEOPLE.join(", ")}`); }
+        if (f === "rep") { if (v == null || v === "") v = null; else if (!isPerson(v)) throw new OpError(`reporter must be one of: ${PEOPLE.join(", ")}, or null for no one`); }
+        if (f === "addm" || f === "close") { if (v == null || v === "") v = null; else if (typeof v !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(v)) throw new OpError(`${String(o.field)} must be a month like 2026-12, or null`); }
+        if (f === "source") v = str(v, 40);
+        if (f === "campaign") v = str(v, 160);
         if (f === "step") v = str(v, 200);
         if (f === "note") v = typeof v === "string" ? v.slice(0, 20000) : "";
         if (f === "due") { v = day(v); if (v === undefined) throw new OpError("next_step_due must look like 2026-12-01, or null"); }
@@ -184,8 +203,8 @@ function apply(d: Base, s: Stored, ops: Op[], who: string) {
         if (f === "email") { v = str(v, 200).toLowerCase(); if (v && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(v as string)) throw new OpError("email must look like name@company.com"); }
         const before = (s as Record<string, unknown>)[f] ?? (d as Record<string, unknown>)[f];
         (s as Record<string, unknown>)[f] = v;
-        const LBL: Record<string, string> = { v: "the deal value", p: "the chance", who: "the owner", step: "the next step", due: "the next step date", lane: "the board column", b: "the brand", person: "the contact name", title: "the contact's title", company: "the company", email: "the contact email", website: "the website" , bill: "the billing", mo: "the lifetime"};
-        const shown = f === "bill" ? (v === "retainer" ? "Retainer" : "One-off") : f === "mo" ? v + " months" : f === "who" ? OWNERS[v as string] : f === "v" ? "$" + (v as number).toLocaleString("en-US") : f === "p" ? v + "%" : f === "b" ? (v === 1 ? "Glued" : "Digital Socios") : f === "lane" ? (v ?? "Positive reply") : v || (f === "due" ? "no date" : "blank");
+        const LBL: Record<string, string> = { v: "the deal value", p: "the chance", who: "the assignee", rep: "the reporter", addm: "the month it was added", close: "the projected close", source: "the source", campaign: "the campaign", step: "the next step", due: "the next step date", lane: "the board column", b: "the brand", person: "the contact name", title: "the contact's title", company: "the company", email: "the contact email", website: "the website" , bill: "the billing", mo: "the lifetime"};
+        const shown = f === "bill" ? (v === "retainer" ? "Retainer" : "One-off") : f === "mo" ? v + " months" : f === "who" ? OWNERS[v as string] : f === "rep" ? (v ? OWNERS[v as string] : "no one") : f === "addm" || f === "close" ? (v ? monthName(v as string) : "not set") : f === "v" ? "$" + (v as number).toLocaleString("en-US") : f === "p" ? v + "%" : f === "b" ? (v === 1 ? "Glued" : "Digital Socios") : f === "lane" ? (v ?? "Positive reply") : v || (f === "due" ? "no date" : "blank");
         if (f !== "note" && before !== v) log(`changed ${LBL[f] ?? String(o.field).replace(/_/g, " ")} to ${shown}`);
         if (f === "note" && who === "grok") log("updated the notes");
         break;
@@ -198,24 +217,38 @@ function apply(d: Base, s: Stored, ops: Op[], who: string) {
         const k = CHECK_KEYS[String(o.key)]; if (!k) throw new OpError("check: key must be has_money, wants_project or likes_us");
         const ck = checksOf(d, s), was = CHECKS.filter((x) => ck[x]).length, on = o.on === undefined ? 1 : o.on ? 1 : 0;
         CHECKS.forEach((x) => (s[x] = ck[x])); if (s[k] === on) break; s[k] = on as 0 | 1;
-        const now2 = CHECKS.filter((x) => s[x]).length, t = (n: number) => (n === 3 ? "Hot" : n === 2 ? "Warm" : "Cold");
+        const now2 = CHECKS.filter((x) => s[x]).length, t = tempOf;
         log(`${on ? "marked" : "unmarked"} "${CHECK_NAME[k]}"${t(was) !== t(now2) ? `, now ${t(now2)}` : ""}`); break;
       }
       case "todo_add": {
         const t = str(o.text, 500); if (!t) throw new OpError("todo_add: text is empty");
         const due = day(o.due); if (due === undefined) throw new OpError("todo_add: due must look like 2026-12-01");
-        const owner = typeof o.owner === "string" && OWNERS[o.owner] ? o.owner : s.who ?? d.who;
+        const owner = isPerson(o.owner) ? o.owner : s.who ?? d.who;
         todos().push({ id: idOk(o.id) ? (o.id as string) : newId("t"), t, done: 0, who: owner, due }); log(`added the to-do "${t}"`); break;
       }
       case "todo_done": {
         const a = todos(), i = find(a, o, (x) => x.t), on = o.done === undefined ? 1 : o.done ? 1 : 0;
         if (a[i].done === on) break; a[i].done = on as 0 | 1; log(`${on ? "finished" : "reopened"} "${a[i].t}"`); break;
       }
+      case "todo_set": {      // Dec 4: change a to-do's text, who has it, its date, or whether it is done
+        const a = todos(), i = find(a, o, (x) => x.t), x = a[i];
+        if (o.new_text !== undefined) { const t = str(o.new_text, 500); if (!t) throw new OpError("todo_set: new_text is empty"); if (t !== x.t) { log(`renamed the to-do "${x.t}" to "${t}"`); x.t = t; } }
+        if (o.owner !== undefined) { if (!isPerson(o.owner)) throw new OpError(`todo_set: owner must be one of: ${PEOPLE.join(", ")}`); if (o.owner !== (x.who ?? s.who ?? d.who)) log(`gave "${x.t}" to ${OWNERS[o.owner]}`); x.who = o.owner; }
+        if (o.due !== undefined) { const due = day(o.due); if (due === undefined) throw new OpError("todo_set: due must look like 2026-12-01, or null"); if (due !== (x.due ?? null)) log(due ? `set "${x.t}" for ${due}` : `took the date off "${x.t}"`); x.due = due; }
+        if (o.done !== undefined) { const on = o.done ? 1 : 0; if (x.done !== on) { x.done = on as 0 | 1; log(`${on ? "finished" : "reopened"} "${x.t}"`); } }
+        break;
+      }
       case "todo_remove": { const a = todos(), i = find(a, o, (x) => x.t), x = a.splice(i, 1)[0]; log(`removed the to-do "${x.t}"`); break; }
       case "link_add": {
         const u = okUrl(o.url); if (!u) throw new OpError("link_add: url must be a web address");
         const n = str(o.name, 200); (s.links ??= []).push({ id: idOk(o.id) ? (o.id as string) : newId("l"), u, n, at: now(), who });
         log(`attached ${n ? `"${n}"` : new URL(u).hostname.replace(/^www\./, "")}`); break;
+      }
+      case "link_set": {      // Dec 4: rename a link or change its address
+        const a = (s.links ??= []), i = find(a, o, (x) => x.u), x = a[i];
+        if (o.new_url !== undefined) { const u = okUrl(o.new_url); if (!u) throw new OpError("link_set: new_url must be a web address"); x.u = u; }
+        if (o.name !== undefined) x.n = str(o.name, 200);
+        log(`changed the link ${x.n ? `"${x.n}"` : new URL(x.u).hostname.replace(/^www\./, "")}`); break;
       }
       case "link_remove": { const a = (s.links ??= []), i = find(a, o, (x) => x.u), x = a.splice(i, 1)[0]; log(`removed the link ${x.n ? `"${x.n}"` : new URL(x.u).hostname}`); break; }
       case "thread_add": {      // a message from outside Smartlead (Gmail, for example) or one Smartlead did not send us
@@ -234,8 +267,12 @@ function apply(d: Base, s: Stored, ops: Op[], who: string) {
         const id = idOk(o.id) ? (o.id as string) : newId("c"); if ((s.comments ??= []).some((x) => x.id === id)) break;
         s.comments.unshift({ id, who, at: now(), t }); log("commented"); break;
       }
+      case "comment_set": {      // Dec 4: reword a comment
+        const a = (s.comments ??= []), i = typeof o.id === "string" ? a.findIndex((x) => x.id === o.id) : -1; if (i < 0) throw new OpError("comment_set: no comment with that id");
+        const t = str(o.new_text, 10000); if (!t) throw new OpError("comment_set: new_text is empty"); a[i].t = t; log("edited a comment"); break;
+      }
       case "comment_remove": { const a = (s.comments ??= []), i = find(a, o, (x) => x.t); a.splice(i, 1); log("removed a comment"); break; }
-      default: throw new OpError(`unknown op "${o.op}". Use: stage, set, note_append, check, todo_add, todo_done, todo_remove, link_add, link_remove, comment_add, comment_remove, thread_add, thread_remove`);
+      default: throw new OpError(`unknown op "${o.op}". Use: stage, set, note_append, check, todo_add, todo_set, todo_done, todo_remove, link_add, link_set, link_remove, comment_add, comment_set, comment_remove, thread_add, thread_remove`);
     }
   }
   s.hist = (s.hist ?? []).slice(-500); s.comments = s.comments?.slice(0, 500); s.todos = s.todos?.slice(-200); s.links = s.links?.slice(-100);
@@ -266,7 +303,7 @@ export async function createDeal(b: Record<string, unknown>, who: string, by: st
   if (!bn) throw new OpError('brand must be "Glued" or "Digital Socios"');
   const st = b.stage ? STAGES.find((x) => x.toLowerCase() === String(b.stage).toLowerCase()) : "Positive reply";
   if (!st) throw new OpError(`stage must be one of: ${STAGES.join(", ")}`);
-  const owner = typeof b.owner === "string" && OWNERS[b.owner] && b.owner !== "grok" ? b.owner : "dan";
+  const own0 = b.assignee ?? b.owner, owner = isPerson(own0) ? own0 : "dan", reporter = isPerson(b.reporter) ? b.reporter : null;
   const due = day(b.next_step_due); if (due === undefined) throw new OpError("next_step_due must look like 2026-12-01");
   const c = (b.contact ?? {}) as Record<string, unknown>;
   const base: Base = {
@@ -277,6 +314,8 @@ export async function createDeal(b: Record<string, unknown>, who: string, by: st
     domain: str(c.website ?? b.website, 200).replace(/^https?:\/\//i, "").replace(/\/+$/, "") || undefined, added: new Date().toISOString(),
   };
   const s: Stored = { base, hist: [{ at: base.added!, who, what: `added this deal at ${st} for ${OWNERS[owner]}` }], updated_at: base.added, updated_by: by };
+  if (reporter) s.rep = reporter;
+  for (const [k, f] of [["added_month", "addm"], ["projected_close", "close"]] as const) if (typeof b[k] === "string" && /^\d{4}-(0[1-9]|1[0-2])$/.test(b[k] as string)) s[f] = b[k] as string;
   stores[name] = s;
   if (Array.isArray(b.ops) && b.ops.length) apply(base, s, b.ops as Op[], who);
   await writeStores(stores);
@@ -299,11 +338,23 @@ export async function seedBases(list: unknown, by: string) {
   let added = 0;
   for (const r of list as Record<string, unknown>[]) {
     const n = str(r?.n, 120); if (!n || stores[n]?.base || stores[n]?.gone || leads.has(n)) continue;
-    const st = STAGES.find((x) => x === r.st) ?? "Positive reply", who = typeof r.who === "string" && OWNERS[r.who] && r.who !== "grok" ? r.who : "andres";
+    const st = STAGES.find((x) => x === r.st) ?? "Positive reply", who = isPerson(r.who) ? r.who : "andres";
     const base: Base = { n, b: r.b === 1 ? 1 : 2, st, v: typeof r.v === "number" && r.v >= 0 ? Math.round(r.v) : 0, p: typeof r.p === "number" && r.p >= 0 && r.p <= 100 ? Math.round(r.p) : 20,
       who, step: str(r.step, 200), due: day(r.due) ?? null, t: ["Hot", "Warm", "Cold"].includes(String(r.t)) ? String(r.t) : "Cold" };
     stores[n] = { ...(stores[n] ?? {}), base }; added++;
   }
   if (added) { await writeStores(stores); }
   return { added, stores };
+}
+
+// One-time changes to every deal (Dec 4, Andrés: clear every to-do and every due date, before deal to-dos start showing in My tasks).
+// The record of what already ran lives in deals.json itself, under a name no deal can have, marked gone so every list skips it.
+const MIG = "__migrations";
+export async function migrated(stores: Stores): Promise<Stores> {
+  const ran = stores[MIG]?.mig ?? [];
+  if (ran.includes("dec4-clear-todos")) return stores;
+  for (const d of await allBases(stores)) { const s = (stores[d.n] ??= {}); s.todos = []; s.due = null; }
+  stores[MIG] = { gone: { at: new Date().toISOString(), by: "system" }, mig: [...ran, "dec4-clear-todos"] };
+  await writeStores(stores);
+  return stores;
 }

@@ -80,7 +80,7 @@ export default async function ApiDocs() {
   -H "Authorization: Bearer $GLIDE_API_TOKEN"
 
 curl "${host}/api/v1/deals?name=Acme%20Co" -H "Authorization: Bearer $GLIDE_API_TOKEN"`}</code>
-        <p className="mt-2 text-sm text-[#4a5070]">Each deal comes with its stage, value, owner, temperature and the 3 checks, plus its to-dos, notes, links, comments and history. Filters: name, stage, owner, brand, temperature, q.</p>
+        <p className="mt-2 text-sm text-[#4a5070]">Each deal comes with its stage, value, assignee, reporter, temperature and the 3 checks, plus its to-dos, notes, links, comments and history. Filters: name, stage, assignee, reporter, brand, temperature, q. The answer also lists the people a deal or a to-do can go to.</p>
       </section>
 
       <section className="mt-8">
@@ -101,12 +101,15 @@ curl "${host}/api/v1/deals?name=Acme%20Co" -H "Authorization: Bearer $GLIDE_API_
   ] }'`}</code>
         <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-[#4a5070]">
           <li>Stages: Positive reply, Call booked, Proposal, Final approval, Won. Won sets the chance to 100%.</li>
-          <li>Checks: has_money, wants_project, likes_us. 3 of 3 is Hot, 2 is Warm, 1 or none is Cold.</li>
-          <li>set fields: value, probability, owner (andres, david, dan), next_step, next_step_due, note, brand (Glued or Digital Socios), person, title, company, email, website.</li>
-          <li>board_column: Positive reply, Prepping assets, Assets ready, In follow-ups. These are board-only columns while the stage is Positive reply; moving the stage on clears it.</li>
+          <li>Checks: has_money, wants_project, likes_us. 3 of 3 is Hot, 2 is Warm, 1 is Cold, none is Qualifying.</li>
+          <li>set fields, every one a deal has: value, probability, assignee (the person who owns the deal: andres, david, dan, val, danielito, smgr), reporter (a second person, or null), next_step, next_step_due, note, brand (Glued or Digital Socios), person, title, company, email, website, source, campaign, billing (retainer or oneoff), lifetime_months, added_month and projected_close (months like 2026-12).</li>
+          <li>To-dos: todo_add, todo_set (id or text, then new_text, owner, due, done), todo_done, todo_remove. A to-do shows in its owner&apos;s My tasks.</li>
+          <li>Links and comments: link_add, link_set, link_remove, comment_add, comment_set, comment_remove. Emails: thread_add, thread_remove.</li>
+          <li>board_column: Positive reply, Prepping assets, Asset review, Assets ready, In follow-ups. These are board-only columns while the stage is Positive reply; moving the stage on clears it.</li>
           <li>thread_add: an email from outside Smartlead, such as Gmail once the talk moves there. direction is &quot;in&quot; (from them) or &quot;out&quot; (from us). Smartlead emails come in with each sync by themselves. Sending the same message twice is ignored.</li>
           <li>Up to 50 changes a call. They apply in order; if one is wrong, none are saved and the error says which.</li>
-          <li>Every change shows in the deal&apos;s History as Grokbot.</li>
+          <li>Every change shows in the deal&apos;s History as Grokbot. Add &quot;as&quot;: &quot;danielito&quot; or &quot;as&quot;: &quot;smgr&quot; next to &quot;name&quot; and it shows as that agent.</li>
+          <li>Take a deal off the Pipeline with {`{ "delete": "Acme Co" }`}. A deal&apos;s name is its id and cannot be changed.</li>
         </ul>
       </section>
 

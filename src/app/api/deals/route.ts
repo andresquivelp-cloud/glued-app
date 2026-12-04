@@ -1,10 +1,10 @@
-import { readStores, changeDeal, createDeal, seedBases, deleteDeal, OpError, type Op } from "@/lib/deals";
+import { readStores, migrated, changeDeal, createDeal, seedBases, deleteDeal, OpError, type Op } from "@/lib/deals";
 import { json, fail, personOr401, readJson } from "@/lib/api";
 
 // The deal pop-ups. GET: what the team changed or added on every deal. POST: one deal's changes, or a new deal.
 export async function GET() {
   const u = await personOr401(); if (u instanceof Response) return u;
-  return json(await readStores());
+  return json(await migrated(await readStores()));
 }
 
 // { name, ops: [ { op: "comment_add", text }, ... ] }  or  { create: { name, brand, ... } }

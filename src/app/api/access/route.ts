@@ -1,11 +1,12 @@
 import { readAccess, writeAccess } from "@/lib/access";
 import { json, fail, personOr401, readJson } from "@/lib/api";
 import { isOwner } from "@/lib/session";
+import { commFor } from "@/lib/comm";
 
-// Sales tab access. GET: for everyone signed in. POST { sales: { david: [...tabs], dan: [...tabs] } }: Andrés only.
+// Sales tab access. GET: for everyone signed in (with the commission rates that person may see). POST { sales: { david: [...tabs], dan: [...tabs] } }: Andrés only.
 export async function GET() {
   const u = await personOr401(); if (u instanceof Response) return u;
-  return json(await readAccess());
+  return json({ ...(await readAccess()), comm: commFor(u) });      // comm: the commission rates this person may see (Dec 4)
 }
 export async function POST(req: Request) {
   const u = await personOr401(); if (u instanceof Response) return u;
