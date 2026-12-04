@@ -1,5 +1,6 @@
 import { currentUser } from "@/lib/session";
 import { openSealed } from "@/lib/bundle";
+import { withBudgetPolish } from "@/lib/budget-polish";
 import { gunzipSync } from "node:zlib";
 import { PATCHES } from "@/lib/patches";
 
@@ -13,7 +14,8 @@ export async function servePage(req: Request) {
     const url = new URL(req.url), back = url.pathname === "/" ? "" : `?callbackUrl=${encodeURIComponent(url.pathname)}`;
     return Response.redirect(new URL(`/login${back}`, req.url), 302);
   }
-  const html = gunzipSync(await openSealed("index.html")).toString("utf8");
+  // Dec 1: the Budget table's alignment fixes are added on the way out (src/lib/budget-polish.ts)
+  const html = withBudgetPolish(gunzipSync(await openSealed("index.html")).toString("utf8"));
   const me = JSON.stringify(user).replace(/</g, "\\u003c");
   const at = html.lastIndexOf("</body>");
   const page = (at < 0 ? html + PATCHES : html.slice(0, at) + PATCHES + html.slice(at)).replace("/*__GLIDE_USER__*/{}", me);

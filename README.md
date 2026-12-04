@@ -5,6 +5,7 @@ The Sales part of Altura, live. Sign-in is Google only, for the people in `ALLOW
 ## How it fits together
 
 - `/` serves the Sales screens. They are built from the prototype by `build_app.py` and sit in `bundle/`, sealed with AES-256-GCM. `BUNDLE_KEY` opens them, so the public repo holds nothing readable.
+- `src/lib/budget-polish.ts` adds the Budget table's alignment rules to the end of the bundle's `SB2_CSS` as the page is served (Dec 1). Move those rules into `sales_budget.js`, marker line included, and the file adds nothing and can go.
 - Numbers live in one JSON document in the private Vercel Blob store (`glide/sales-daily.json`), one entry per day and channel, with a daily backup in `glide/backups/`.
 - `POST /api/refresh` (the refresh button), `POST /api/v1/sync` (Grokbot) and the 6:00 job in `vercel.json` pull Smartlead into it.
 - Grokbot writes with `POST /api/v1/days` and the `GLIDE_API_TOKEN`. Signed in, `/api-docs` explains the fields.
