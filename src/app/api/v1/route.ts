@@ -36,7 +36,7 @@ export async function GET() {
       note_append: '{ op: "note_append", text }  adds to the end of the notes, for call summaries',
       check: '{ op: "check", key, on }  key: has_money, wants_project, likes_us. 3 of 3 is Hot, 2 Warm, 1 Cold, none Qualifying',
       todo_add: '{ op: "todo_add", text, due?, owner? }',
-      todo_set: '{ op: "todo_set", id or text, new_text?, owner?, due?, done? }  change a to-do. Its owner sees it in their My tasks',
+      todo_set: '{ op: "todo_set", id or text, new_text?, owner?, due?, done?, extra? }  change a to-do. Its owner sees it in their My tasks. extra: what its own window keeps ({ st, p, s, desc, subs, cm })',
       todo_done: '{ op: "todo_done", id or text, done? }  done defaults to true',
       todo_remove: '{ op: "todo_remove", id or text }',
       link_add: '{ op: "link_add", url, name? }  e.g. a Google Drive one-pager',

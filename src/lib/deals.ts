@@ -32,7 +32,8 @@ export type Base = {
   thread?: Msg[];
 };
 export type Msg = { id?: string; at: string; dir: "in" | "out"; subject?: string; body: string; src: string; from?: string; to?: string };
-export type Todo = { id: string; t: string; done: 0 | 1; who?: string; due?: string | null };
+export type Todo = { id: string; t: string; done: 0 | 1; who?: string; due?: string | null;
+  x?: Record<string, unknown> };      // Dec 4: what the to-do window keeps beyond the row: status, priority, start date, description, subtasks, comments
 export type Link = { id: string; u: string; n?: string; at: string; who?: string };
 export type Comment = { id: string; who: string; at: string; t: string };
 export type Hist = { at: string; who?: string; what: string };
@@ -133,7 +134,7 @@ export function view(d: Base, s0: Stored | undefined) {
     added_month: s.addm ?? ((d.added ?? d.at ?? "").slice(0, 7) || null), projected_close: s.close ?? null,
     source: s.source ?? d.source ?? null, campaign: s.campaign ?? d.campaign ?? null, their_reply: d.reply ?? null, replied_at: d.at ?? null, added_at: d.added ?? null,
     note: s.note ?? "",
-    todos: (s.todos ?? seedTodos(d, st)).map((x) => ({ id: x.id, text: x.t, done: !!x.done, owner: x.who ?? null, due: x.due ?? null })),
+    todos: (s.todos ?? seedTodos(d, st)).map((x) => ({ id: x.id, text: x.t, done: !!x.done, owner: x.who ?? null, due: x.due ?? null, extra: x.x ?? null })),
     links: (s.links ?? []).map((x) => ({ id: x.id, url: x.u, name: x.n ?? "", added_at: x.at, added_by: x.who ?? null })),
     thread: [...(d.thread ?? []), ...(s.thread ?? [])].sort((x, y) => x.at.localeCompare(y.at)).map((m) => ({ id: m.id ?? null, at: m.at, direction: m.dir === "in" ? "from them" : "from us", source: m.src, from: m.from ?? null, to: m.to ?? null, subject: m.subject ?? "", body: m.body })),
     comments: (s.comments ?? []).map((x) => ({ id: x.id, by: x.who, at: x.at, text: x.t })),
@@ -236,6 +237,10 @@ function apply(d: Base, s: Stored, ops: Op[], who: string) {
         if (o.owner !== undefined) { if (!isPerson(o.owner)) throw new OpError(`todo_set: owner must be one of: ${PEOPLE.join(", ")}`); if (o.owner !== (x.who ?? s.who ?? d.who)) log(`gave "${x.t}" to ${OWNERS[o.owner]}`); x.who = o.owner; }
         if (o.due !== undefined) { const due = day(o.due); if (due === undefined) throw new OpError("todo_set: due must look like 2026-12-01, or null"); if (due !== (x.due ?? null)) log(due ? `set "${x.t}" for ${due}` : `took the date off "${x.t}"`); x.due = due; }
         if (o.done !== undefined) { const on = o.done ? 1 : 0; if (x.done !== on) { x.done = on as 0 | 1; log(`${on ? "finished" : "reopened"} "${x.t}"`); } }
+        if (o.extra !== undefined) {      // the to-do window's own fields (status, priority, start date, description, subtasks, comments), kept as sent
+          if (o.extra === null) delete x.x;
+          else { if (typeof o.extra !== "object" || Array.isArray(o.extra) || JSON.stringify(o.extra).length > 60000) throw new OpError("todo_set: extra must be an object under 60,000 characters"); x.x = o.extra as Record<string, unknown>; }
+        }
         break;
       }
       case "todo_remove": { const a = todos(), i = find(a, o, (x) => x.t), x = a.splice(i, 1)[0]; log(`removed the to-do "${x.t}"`); break; }

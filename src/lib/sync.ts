@@ -241,7 +241,17 @@ async function explee(doc: Doc, key: string, today: string, put: typeof setDay =
 // Every run adds each new positive reply as a deal: stage "Positive reply", Cold, 20%, Daniel, no value yet.
 // The first run goes back to Nov 19 (the last 7 days). After that each run looks two days back, and a reply already added is skipped.
 const LEADS_FROM = "2026-11-19T06:00:00.000Z";      // Nov 19, midnight in El Salvador
-const clip = (t: unknown, n = 600) => String(t ?? "").replace(/<style[\s\S]*?<\/style>/gi, "").replace(/<br\s*\/?>/gi, "\n").replace(/<\/p>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#39;|&rsquo;/g, "'").replace(/&quot;/g, '"')
+// Dec 4 (Andrés): an email's HTML as readable text. Line breaks, paragraphs, divs, table rows and list items each keep their own line
+// (they used to run together: "page– a technical audit", "MarianaSenior Strategist"), a paragraph ends with an empty line, a list item starts with a bullet
+const cp = (n: number) => { try { return String.fromCodePoint(n); } catch { return ""; } };
+export const mailText = (t: unknown) => String(t ?? "").replace(/\r\n?/g, "\n").replace(/<(style|script|head|title)[\s\S]*?<\/\1>/gi, "")
+  .replace(/<br\s*\/?>/gi, "\n").replace(/<li(\s[^>]*)?>/gi, "\u0001• ").replace(/<\/p>/gi, "\n\n").replace(/<\/(div|li|tr|h[1-6]|blockquote|ul|ol|table)>/gi, "\n").replace(/<(p|div|tr|h[1-6]|blockquote|ul|ol|table)(\s[^>]*)?>/gi, "\u0001")
+  .replace(/<[^>]+>/g, "")
+  .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&#39;|&rsquo;|&lsquo;|&apos;/g, "'").replace(/&quot;|&ldquo;|&rdquo;/g, '"').replace(/&ndash;/g, "–").replace(/&mdash;/g, "—").replace(/&hellip;/g, "…")
+  .replace(/&#(\d+);/g, (_, n) => cp(+n)).replace(/&#x([0-9a-f]+);/gi, (_, n) => cp(parseInt(n, 16)))
+  .replace(/([^\n\u0001])\u0001/g, "$1\n").replace(/\u0001/g, "")      // a block that starts in the middle of a line starts a new one
+  .replace(/[ \t]+\n/g, "\n").replace(/\n[ \t]+/g, "\n").replace(/[ \t]{2,}/g, " ");
+const clip = (t: unknown, n = 600) => mailText(t)
   .split(/\n\s*(On .{5,80} wrote:|From: |-----Original)/)[0].replace(/\n{3,}/g, "\n\n").trim().slice(0, n);
 const dayAfter = (iso: string) => addDays(svDay(iso), 1);
 type Raw = Omit<Lead, "n" | "st" | "p" | "who" | "t" | "v" | "step" | "due" | "added">;
@@ -283,9 +293,9 @@ async function slPositives(key: string, since: string, dbg: Record<string, unkno
       out.push({ id: "sl:" + String(m.email_lead_map_id ?? m.campaign_lead_map_id ?? m.email_lead_id ?? email), person: `${first} ${lastN}`.trim(), email,
         company: String(m.lead_company ?? m.company_name ?? lead.company ?? lead.company_name ?? ""), domain: email.split("@")[1], b: brandOf(cname) === "ds" ? 2 : 1, source: "Smartlead", campaign: cname,
         reply: clip(lastIn.email_body ?? lastIn.body ?? lastIn.text ?? last.body ?? ""), at: new Date(at).toISOString(),
-        /* Nov 26: the whole email thread (what we sent, what they answered), newest 12 messages, each cut to 1,500 characters */
+        /* Nov 26: the whole email thread (what we sent, what they answered), newest 12 messages, each cut to 4,000 characters */
         thread: hist.slice(-12).map((x) => { const t = String(x.time ?? x.sent_time ?? x.created_at ?? x.received_at ?? ""), ty = String(x.type ?? x.direction ?? x.message_type ?? "");
-          return { at: t && !Number.isNaN(Date.parse(t)) ? new Date(t).toISOString() : "", dir: (/reply|received|inbound/i.test(ty) ? "in" : "out") as "in" | "out", subject: clip(x.subject, 200), body: clip(x.email_body ?? x.body ?? x.text, 1500), src: "smartlead" }; })
+          return { at: t && !Number.isNaN(Date.parse(t)) ? new Date(t).toISOString() : "", dir: (/reply|received|inbound/i.test(ty) ? "in" : "out") as "in" | "out", subject: clip(x.subject, 200), body: clip(x.email_body ?? x.body ?? x.text, 4000), src: "smartlead" }; })
           .filter((x) => x.at && x.body) });
     }
     const total = Number(j.total_count ?? j.total ?? 0);
@@ -330,7 +340,7 @@ function seedPlan(doc: Doc) {
 type Pulled = { raw: Raw[]; errs: string[]; dbg: Record<string, unknown> };
 async function pullLeads(doc: Doc): Promise<Pulled> {
   doc.leads ??= [];
-  const refill = (doc.leadsVersion ?? 1) < 3;
+  const refill = (doc.leadsVersion ?? 1) < 4;
   const last = doc.leads.reduce((a, l) => (l.at > a ? l.at : a), ""), back = new Date(Date.now() - 2 * 864e5).toISOString();
   const since = refill || !doc.leads.length || !last ? LEADS_FROM : back < LEADS_FROM ? LEADS_FROM : back;
   const dbg: Record<string, unknown> = { since }, errs: string[] = [], raw: Raw[] = [];
@@ -343,7 +353,7 @@ async function pullLeads(doc: Doc): Promise<Pulled> {
 async function addLeads(doc: Doc, pre?: Pulled): Promise<Report> {
   doc.leads ??= [];
   if ((doc.leadsVersion ?? 1) < 2) { doc.leads = []; doc.leadsVersion = 2; }      /* Nov 25: Smartlead leads redone with company, brand and reply text */
-  const refill = (doc.leadsVersion ?? 1) < 3;      /* Nov 26: go back to Nov 19 once to fetch each lead's email thread */
+  const refill = (doc.leadsVersion ?? 1) < 4;      /* Nov 26: go back to Nov 19 once to fetch each lead's email thread. Dec 4: once more, so every thread comes back with its line breaks */
   const known = new Set(doc.leads.map((l) => l.id)), mails = new Set(doc.leads.map((l) => l.email.toLowerCase()).filter(Boolean));
   const last = doc.leads.reduce((a, l) => (l.at > a ? l.at : a), ""), back = new Date(Date.now() - 2 * 864e5).toISOString();
   const since = refill || !doc.leads.length || !last ? LEADS_FROM : back < LEADS_FROM ? LEADS_FROM : back;
@@ -365,7 +375,7 @@ async function addLeads(doc: Doc, pre?: Pulled): Promise<Report> {
     doc.leads.push({ ...r, n, st: "Positive reply", p: 20, who: "dan", t: "Cold", v: 0, step: "Book a call", due: dayAfter(r.at), added: now });
     added++;
   }
-  if (refill && !errs.length) doc.leadsVersion = 3;
+  if (refill && !errs.length) doc.leadsVersion = 4;
   Object.assign(dbg, { found: raw.length, added, errors: errs });
   const ok = !errs.length || raw.length > 0;
   return { source: "Leads", ok, msg: added ? `${added} new positive repl${added === 1 ? "y" : "ies"} added to the Pipeline` : errs.length ? "New leads: " + errs[0] : "No new positive replies", debug: dbg };
