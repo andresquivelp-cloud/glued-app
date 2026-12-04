@@ -34,10 +34,13 @@ export async function POST(req: Request) {
   const b = await readJson(req); if (!b) return fail("Send JSON");
   const d = b.data as Record<string, unknown> | undefined;
   if (!d || typeof d !== "object" || Array.isArray(d) || !Array.isArray(d.secs)) return fail("data.secs must be a list");
-  const keep = ["v", "y", "co", "src", "secs", "adj", "cfo", "paid", "dues", "log", "tb"];
+  const keep = ["v", "y", "co", "src", "secs", "adj", "cfo", "paid", "dues", "log"];
   const data = Object.fromEntries(keep.filter((k) => k in d).map((k) => [k, d[k]]));
   if (JSON.stringify(data).length > 1_500_000) return fail("Too big to save");
-  const ns = coOf(req), cur = await readMine(u, ns), base = typeof b.base === "number" ? b.base : 0;
+  const ns = coOf(req);
+  // Dec 4 (QA): one company's numbers can never be saved into the other's file. Digital Socios data carries co: "ds"; Glued's does not
+  if ((ns === "finance-ds") !== (d.co === "ds")) return fail("These numbers belong to the other company");
+  const cur = await readMine(u, ns), base = typeof b.base === "number" ? b.base : 0;
   if (cur.v !== base) return json({ error: "Finances changed in another window", current: cur }, 409);
   const next = { v: cur.v + 1, data, updated_at: new Date().toISOString() };
   await writeMine(u, next, ns);
