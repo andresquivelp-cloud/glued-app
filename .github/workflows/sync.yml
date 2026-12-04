@@ -5,8 +5,8 @@
 # Pulls Smartlead and Explee: emails sent, replies, positive replies, burnt inboxes
 # (warm-up reputation under 50%), and new positive replies into the Pipeline. One run at a time.
 # Needs the repo secret CRON_SECRET (same value as in Vercel). The repo is public, so the response is never printed:
-# the log only says how many sources answered and whether today is stored. The run fails when a source does not answer,
-# so GitHub emails the owner the day a connection breaks.
+# the log only says how many sources answered and whether today is stored. A source that misses gets one retry; the run
+# fails when it misses twice, so GitHub emails the owner the day a connection breaks, not for a one-off hiccup.
 name: Sync sales data
 on:
   schedule:
@@ -20,18 +20,21 @@ concurrency:
 jobs:
   sync:
     runs-on: ubuntu-latest
-    timeout-minutes: 7
+    timeout-minutes: 13
     steps:
       - name: Call the sync
         env:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           if [ -z "$CRON_SECRET" ]; then echo "CRON_SECRET is not set in the repo secrets"; exit 1; fi
-          body=$(mktemp)
-          code=$(curl -s -o "$body" -w "%{http_code}" --max-time 320 -H "Authorization: Bearer $CRON_SECRET" https://app.getglued.co/api/cron/sync)
-          echo "app answered $code"
-          [ "$code" = "200" ] || exit 1
-          python3 - "$body" <<'PY'
+          # Dec 4: Smartlead skipped one answer at 3am (Dec 4) and the run failed though the next hour was fine.
+          # A source that does not answer gets one more try 90 seconds later; the run fails only when it misses twice.
+          check() {
+            body=$(mktemp)
+            code=$(curl -s -o "$body" -w "%{http_code}" --max-time 300 -H "Authorization: Bearer $CRON_SECRET" https://app.getglued.co/api/cron/sync)
+            echo "app answered $code"
+            if [ "$code" != "200" ]; then rm -f "$body"; return 1; fi
+            python3 - "$body" <<'PY'
           import json, sys, datetime
           try: j = json.load(open(sys.argv[1]))
           except Exception: print("the answer was not readable"); sys.exit(1)
@@ -40,8 +43,12 @@ jobs:
           print(f"sources that answered: {len(rep) - len(bad)} of {len(rep)}")
           if bad: print("did not answer: " + ", ".join(bad))
           last = (j.get("stored") or {}).get("last") or ""
-          today = (datetime.datetime.utcnow() - datetime.timedelta(hours=6)).strftime("%Y-%m-%d")
+          today = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(hours=6)).strftime("%Y-%m-%d")
           print("today is stored: " + ("yes" if last >= today else "no"))
           sys.exit(1 if bad or last < today else 0)
           PY
-          rm -f "$body"
+            ok=$?; rm -f "$body"; return $ok
+          }
+          if check; then exit 0; fi
+          echo "trying once more in 90 seconds"; sleep 90
+          check
