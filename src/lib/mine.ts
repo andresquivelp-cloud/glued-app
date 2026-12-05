@@ -17,7 +17,8 @@ function owner(u: AppUser, ns: Ns = "mine") {
   return createHmac("sha256", key).update(ns + ":" + who).digest("hex").slice(0, 40);
 }
 // ns: "mine" (My tasks), "goals" (Goals), "budget" (Sales budget team pay), "internal" (Internal projects) "finance" (Finances, Glued) or "finance-ds" (Finances, Digital Socios). Goals, budget, internal and finance are Andrés only: the routes check who it is
-export type Ns = "mine" | "goals" | "budget" | "internal" | "finance" | "finance-ds";
+// Dec 4: "clients" (the Client Projects list: saved summaries) and one "client-<Asana project id>" file per client project. Andrés only, like Internal projects.
+export type Ns = "mine" | "goals" | "budget" | "internal" | "finance" | "finance-ds" | "clients" | `client-${string}`;
 const blobKey = (id: string, ns: Ns) => `glide/${ns}/${id}.json`;
 const localFile = (id: string, ns: Ns) => path.join(process.cwd(), ".data", ns, id + ".json");
 

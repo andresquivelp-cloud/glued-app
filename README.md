@@ -24,6 +24,7 @@ The Sales part of Altura, live. Sign-in is Google only, for the people in `ALLOW
 | `DIRECT_INVITE_CALLS` | First calls booked with a direct invite, not Calendly, by month and brand: `{"2026-05": {"glued": 4, "ds": 1}}`. Every refresh stores them as calls with no channel |
 | `FINANCE_SEED_DS` | Optional. Digital Socios finances (built from its Monarch household), gzip + base64, read once into Andrés's private file. Without it he loads the file once from Finances with Digital Socios picked |
 | `COMMISSION_RATES` | The share of a won deal each person earns, as `person:percent,person:percent`. Pay, so it is not in the code or the bundle. Andrés and David see every rate in a deal window; anyone else sees only their own. Without it no commission shows |
+| `ASANA_TOKEN` | Client Projects: lets Refresh pull the "All Projects" portfolio from Asana. Until it is set, the page shows the sealed copy pulled on Dec 4 |
 | `EXPLEE_API_KEY` | Explee (its API has no sending numbers yet) |
 
 ## Local
